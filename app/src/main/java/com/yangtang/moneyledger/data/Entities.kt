@@ -1,0 +1,46 @@
+package com.yangtang.moneyledger.data
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "accounts")
+data class Account(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val type: String,
+    val currency: String = "CNY",
+    val bankKey: String? = null,
+    val cardTail: String? = null,
+    val balance: Double = 0.0,
+    val sortOrder: Int = 0,
+    val archived: Boolean = false
+)
+
+@Entity(tableName = "txns")
+data class Txn(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val accountId: Long,
+    val type: String,
+    val amount: Double,
+    val merchant: String = "",
+    val categoryId: Long? = null,
+    val note: String = "",
+    val time: Long,
+    val source: String,
+    val raw: String = "",
+    val toAccountId: Long? = null,
+    val needsReview: Boolean = false
+)
+
+@Entity(tableName = "categories")
+data class Category(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val sortOrder: Int = 0
+)
+
+@Entity(tableName = "merchant_rules", primaryKeys = ["merchant"])
+data class MerchantRule(
+    val merchant: String,
+    val categoryId: Long
+)

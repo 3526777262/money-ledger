@@ -1,0 +1,30 @@
+package com.yangtang.moneyledger
+
+import android.app.Application
+import android.content.SharedPreferences
+import androidx.room.Room
+import com.yangtang.moneyledger.data.AppDatabase
+import com.yangtang.moneyledger.data.Rates
+import com.yangtang.moneyledger.data.Repo
+import kotlinx.coroutines.launch
+
+class App : Application() {
+
+    companion object {
+        lateinit var db: AppDatabase
+        lateinit var repo: Repo
+        lateinit var prefs: SharedPreferences
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = getSharedPreferences("money-ledger", MODE_PRIVATE)
+        db = Room.databaseBuilder(this, AppDatabase::class.java, "ledger.db").build()
+        repo = Repo(db, prefs)
+        Rates.loadCache(prefs)
+        repo.scope.launch {
+            repo.seed()
+            Rates.refresh(prefs)
+        }
+    }
+}
