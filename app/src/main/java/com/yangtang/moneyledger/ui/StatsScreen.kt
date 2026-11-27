@@ -65,7 +65,7 @@ fun StatsScreen() {
     data class Slice(val name: String, val amount: Double, val color: androidx.compose.ui.graphics.Color)
 
     val slices = expenses.groupBy { it.categoryId }
-        .map { (catId, list) -> catMap[catId]?.name ?: "未分类" to list.sumOf { it.amount } }
+        .map { (catId, list) -> (catMap[catId]?.name ?: "未分类") to list.sumOf { it.amount } }
         .sortedByDescending { it.second }
         .mapIndexed { i, (name, amt) -> Slice(name, amt, PIE_COLORS[i % PIE_COLORS.size]) }
 
