@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,6 +50,7 @@ import com.yangtang.moneyledger.App
 import com.yangtang.moneyledger.backup.Backup
 import com.yangtang.moneyledger.data.Category
 import com.yangtang.moneyledger.data.Rates
+import com.yangtang.moneyledger.service.DiagLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -141,6 +143,8 @@ fun SettingsScreen() {
     var confirmImport by remember { mutableStateOf(false) }
     var newCat by remember { mutableStateOf("") }
     var editingCat by remember { mutableStateOf<Category?>(null) }
+    var showDiag by remember { mutableStateOf(false) }
+    var diagLines by remember { mutableStateOf<List<String>>(emptyList()) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
@@ -180,6 +184,21 @@ fun SettingsScreen() {
                         "3. 最近任务界面下拉本 App 卡片，加锁防清理",
                     fontSize = 12.sp, color = Muted, lineHeight = 18.sp
                 )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text("排查工具", fontWeight = FontWeight.SemiBold, color = Graphite)
+        Spacer(Modifier.height(8.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = CardWhite)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("自动记账没反应时，先看这里收到过什么通知/短信", fontSize = 12.sp, color = Muted)
+                TextButton(onClick = {
+                    scope.launch {
+                        diagLines = withContext(Dispatchers.IO) { DiagLog.read(context) }
+                        showDiag = true
+                    }
+                }) { Text("查看诊断日志") }
             }
         }
 
@@ -245,8 +264,33 @@ fun SettingsScreen() {
         }
 
         Spacer(Modifier.height(24.dp))
-        Text("资金账本 v0.1.0 · 数据仅存本机", fontSize = 11.sp, color = Muted)
+        Text("资金账本 v0.2.0 · 数据仅存本机", fontSize = 11.sp, color = Muted)
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (showDiag) {
+        AlertDialog(
+            onDismissRequest = { showDiag = false },
+            title = { Text("诊断日志（最新在前）") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (diagLines.isEmpty()) {
+                        Text("暂无日志。付一笔钱后再回来看；若始终为空，说明监听服务没在运行。", fontSize = 13.sp, color = Muted)
+                    } else {
+                        diagLines.forEach { line ->
+                            Text(line, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = Graphite, lineHeight = 15.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showDiag = false }) { Text("关闭") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    DiagLog.clear(context)
+                    diagLines = emptyList()
+                }) { Text("清空", color = Danger) }
+            }
+        )
     }
 
     if (confirmImport) {
