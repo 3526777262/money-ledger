@@ -16,7 +16,13 @@ class SmsReceiver : BroadcastReceiver() {
         val msgs = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         val sender = msgs.firstOrNull()?.originatingAddress ?: return
         val body = msgs.joinToString("") { it.messageBody ?: "" }
-        val parsed = SmsParser.parse(sender, body) ?: return
+        DiagLog.append(context, "[短信] $sender: $body")
+        val parsed = SmsParser.parse(sender, body)
+        if (parsed == null) {
+            DiagLog.append(context, "[短信] 未识别为账单短信")
+            return
+        }
+        DiagLog.append(context, "[短信] 解析 ${parsed.bankKey} 尾号${parsed.cardTail} ${parsed.type} ${parsed.amount}")
 
         val pending = goAsync()
         App.repo.scope.launch {
@@ -26,7 +32,7 @@ class SmsReceiver : BroadcastReceiver() {
                     it.cardTail != null && it.cardTail == parsed.cardTail
                 } ?: candidates.singleOrNull()
                 if (account != null) {
-                    App.repo.record(
+                    val id = App.repo.record(
                         Txn(
                             accountId = account.id,
                             type = parsed.type,
@@ -37,9 +43,15 @@ class SmsReceiver : BroadcastReceiver() {
                             raw = body
                         )
                     )
+                    DiagLog.append(
+                        context,
+                        if (id != null) "[短信] 已入账 id=$id" else "[短信] 10分钟内重复短信，跳过"
+                    )
                     if (parsed.balance != null && account.currency == "CNY") {
                         App.repo.setBalance(account.id, parsed.balance)
                     }
+                } else {
+                    DiagLog.append(context, "[短信] 找不到匹配的银行卡账户（银行=${parsed.bankKey} 尾号=${parsed.cardTail}），未入账")
                 }
             } finally {
                 pending.finish()
