@@ -55,6 +55,12 @@ interface TxnDao {
     @Query("SELECT COUNT(*) FROM txns WHERE raw = :raw AND time BETWEEN :from AND :to")
     suspend fun countRaw(raw: String, from: Long, to: Long): Int
 
+    @Query("SELECT COUNT(*) FROM txns WHERE raw = :raw")
+    suspend fun countRawExact(raw: String): Int
+
+    @Query("SELECT * FROM txns WHERE type = :type AND ABS(amount - :amount) < 0.005 AND time BETWEEN :from AND :to ORDER BY time DESC")
+    suspend fun findSimilar(type: String, amount: Double, from: Long, to: Long): List<Txn>
+
     @Query("SELECT DISTINCT merchant FROM txns WHERE merchant != '' ORDER BY merchant")
     fun merchants(): Flow<List<String>>
 

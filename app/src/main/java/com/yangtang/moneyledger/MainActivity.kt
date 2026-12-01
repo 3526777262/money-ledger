@@ -1,8 +1,13 @@
 package com.yangtang.moneyledger
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
@@ -16,13 +21,16 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.yangtang.moneyledger.service.Guard
 import com.yangtang.moneyledger.ui.AccountsScreen
 import com.yangtang.moneyledger.ui.CardWhite
 import com.yangtang.moneyledger.ui.Graphite
@@ -34,18 +42,46 @@ import com.yangtang.moneyledger.ui.StatsScreen
 import com.yangtang.moneyledger.ui.TxnsScreen
 
 class MainActivity : ComponentActivity() {
+    private val startTab = mutableStateOf<String?>(null)
+    private val notifPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { Guard.refresh(this) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        startTab.value = intent?.getStringExtra("tab")
         setContent {
-            MoneyTheme { MainScreen() }
+            MoneyTheme {
+                MainScreen(startTab.value) { startTab.value = null }
+            }
         }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        startTab.value = intent.getStringExtra("tab")
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Guard.selfHeal(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Guard.refresh(this)
     }
 }
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
 @Composable
-fun MainScreen() {
+fun MainScreen(startTab: String? = null, onTabHandled: () -> Unit = {}) {
     val nav = rememberNavController()
     val tabs = listOf(
         Tab("accounts", "账户", Icons.Default.Home),
@@ -55,6 +91,17 @@ fun MainScreen() {
     )
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
+
+    LaunchedEffect(startTab) {
+        if (startTab != null && tabs.any { it.route == startTab }) {
+            nav.navigate(startTab) {
+                popUpTo("accounts") { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+            onTabHandled()
+        }
+    }
 
     Scaffold(
         containerColor = com.yangtang.moneyledger.ui.Porcelain,
