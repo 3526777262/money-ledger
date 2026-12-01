@@ -527,7 +527,6 @@ fun SettingsScreen() {
     }
 }
 
-@Composable
 /** 某个分类的归类规则：内置关键词只读；自定义关键词可删、可加（可选回填）。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

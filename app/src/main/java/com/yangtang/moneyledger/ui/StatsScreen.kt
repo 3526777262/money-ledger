@@ -229,7 +229,7 @@ private fun MonthBars(months: List<Pair<Long, Double>>) {
             months.forEach { (ms, _) ->
                 Text(
                     fmtMonth(ms), fontSize = 11.sp,
-                    color = if (ms == months.last()) Graphite else Muted,
+                    color = if (ms == months.last().first) Graphite else Muted,
                     textAlign = TextAlign.Center, modifier = Modifier.weight(1f)
                 )
             }
