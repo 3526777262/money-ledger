@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 object Guard {
     const val PREF_ENABLED = "guard_enabled"
+    const val PREF_ACCESS_EVER = "access_ever_connected"
 
     val listenerConnected = MutableStateFlow(false)
     val accessibilityConnected = MutableStateFlow(false)
@@ -30,6 +31,11 @@ object Guard {
     fun enabled(context: Context): Boolean =
         context.getSharedPreferences("money-ledger", Context.MODE_PRIVATE)
             .getBoolean(PREF_ENABLED, true)
+
+    /** 无障碍服务是否曾经连接成功过；用来区分「从没开过」和「开了又被系统关掉」。 */
+    fun accessEverConnected(context: Context): Boolean =
+        context.getSharedPreferences("money-ledger", Context.MODE_PRIVATE)
+            .getBoolean(PREF_ACCESS_EVER, false)
 
     fun setEnabled(context: Context, on: Boolean) {
         context.getSharedPreferences("money-ledger", Context.MODE_PRIVATE)

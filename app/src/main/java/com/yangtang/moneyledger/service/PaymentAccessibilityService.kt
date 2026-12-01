@@ -27,6 +27,7 @@ class PaymentAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         Guard.accessibilityConnected.value = true
+        App.prefs.edit().putBoolean(Guard.PREF_ACCESS_EVER, true).apply()
         DiagLog.append(this, "无障碍服务已连接")
         handler.removeCallbacks(guardCheck)
         handler.postDelayed(guardCheck, 60_000L)

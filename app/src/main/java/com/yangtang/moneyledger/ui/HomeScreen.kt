@@ -36,7 +36,7 @@ import com.yangtang.moneyledger.data.Rates
 import com.yangtang.moneyledger.data.Txn
 import kotlinx.coroutines.launch
 
-/** 总览首页：总资产 + 本月/今日/待补全 + 守护状态 + 最近流水 + 账户入口。 */
+/** 总览首页：总资产 + 本月/今日/待补全 + （仅异常时的）守护提示 + 最近流水 + 账户入口。 */
 @Composable
 fun HomeScreen(
     onOpenPending: () -> Unit,
@@ -119,7 +119,6 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
         GuardStatusCard(onClick = onOpenSettings)
 
         Spacer(Modifier.height(16.dp))

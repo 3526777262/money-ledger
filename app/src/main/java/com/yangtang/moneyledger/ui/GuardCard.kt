@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yangtang.moneyledger.service.Guard
 
+/** 只在通道出问题时显示：无障碍被关 / 通知读取未开 / 守护未运行；全部正常则整张不出现。 */
 @Composable
 fun GuardStatusCard(onClick: () -> Unit) {
     val context = LocalContext.current
@@ -36,7 +37,16 @@ fun GuardStatusCard(onClick: () -> Unit) {
     val running by Guard.serviceRunning.collectAsState()
     val sms by Guard.smsGranted.collectAsState()
 
+    val guardWanted = Guard.enabled(context)
+    val problems = listOfNotNull(
+        if (!accEnabled) "无障碍读取未开启" else null,
+        if (!listenerEnabled) "通知读取未开启" else null,
+        if (guardWanted && !running) "后台守护未运行" else null
+    )
+    if (problems.isEmpty()) return
+
     val accOff = !accEnabled
+    val accKilled = accOff && Guard.accessEverConnected(context)
     val open: () -> Unit = {
         if (accOff) {
             try {
@@ -47,12 +57,7 @@ fun GuardStatusCard(onClick: () -> Unit) {
         } else onClick()
     }
 
-    val problems = listOfNotNull(
-        if (!accEnabled) "无障碍读取未开启" else null,
-        if (!listenerEnabled) "通知读取未开启" else null,
-        if (!running) "后台守护未运行" else null
-    )
-
+    Spacer(Modifier.height(12.dp))
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -66,17 +71,21 @@ fun GuardStatusCard(onClick: () -> Unit) {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         when {
-                            accOff -> "无障碍读取已被系统关闭，点此恢复"
-                            problems.isEmpty() -> "已就绪，支付后自动记录"
+                            accKilled -> "无障碍读取已被系统关闭，点此恢复"
+                            problems.size == 1 -> problems.first()
                             else -> problems.joinToString("，")
                         },
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp,
-                        color = if (problems.isEmpty()) Graphite else Danger
+                        color = Danger
                     )
                 }
                 Text(
-                    if (accOff) "去恢复" else if (problems.isEmpty()) "查看" else "去处理",
+                    when {
+                        accKilled -> "去恢复"
+                        accOff -> "去开启"
+                        else -> "去处理"
+                    },
                     color = if (accOff) Danger else Lcd, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
                 )
             }

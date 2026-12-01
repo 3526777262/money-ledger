@@ -375,7 +375,7 @@ fun SettingsScreen() {
         }
 
         Spacer(Modifier.height(24.dp))
-        Text("资金账本 v0.5.1 · 数据仅存本机", fontSize = 11.sp, color = Muted)
+        Text("资金账本 v0.5.2 · 数据仅存本机", fontSize = 11.sp, color = Muted)
         Spacer(Modifier.height(24.dp))
     }
 
