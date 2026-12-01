@@ -32,12 +32,14 @@ class SmsReceiver : BroadcastReceiver() {
                     it.cardTail != null && it.cardTail == parsed.cardTail
                 } ?: candidates.singleOrNull()
                 if (account != null) {
+                    val catId = if (parsed.type == "EXPENSE") App.repo.resolveCategory(parsed.merchant) else null
                     val id = App.repo.record(
                         Txn(
                             accountId = account.id,
                             type = parsed.type,
                             amount = parsed.amount,
                             merchant = parsed.merchant,
+                            categoryId = catId,
                             time = System.currentTimeMillis(),
                             source = "SMS",
                             raw = body
@@ -45,8 +47,11 @@ class SmsReceiver : BroadcastReceiver() {
                     )
                     DiagLog.append(
                         context,
-                        if (id != null) "[短信] 已入账 id=$id" else "[短信] 10分钟内重复短信，跳过"
+                        if (id != null) "[短信] 已入账 id=$id" else "[短信] 疑似重复短信，跳过"
                     )
+                    if (id != null) {
+                        Notify.captured(context, parsed.type, parsed.amount, parsed.merchant, catId?.let { c -> App.repo.categoryById(c)?.name })
+                    }
                     if (parsed.balance != null && account.currency == "CNY") {
                         App.repo.setBalance(account.id, parsed.balance)
                     }

@@ -103,6 +103,8 @@ fun AccountsScreen() {
                 }
             }
             Spacer(Modifier.height(12.dp))
+            GuardStatusCard()
+            Spacer(Modifier.height(12.dp))
             accounts.forEach { acc ->
                 Card(
                     modifier = Modifier

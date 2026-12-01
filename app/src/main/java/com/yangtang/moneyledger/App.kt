@@ -22,6 +22,7 @@ class App : Application() {
         db = Room.databaseBuilder(this, AppDatabase::class.java, "ledger.db").build()
         repo = Repo(db, prefs)
         Rates.loadCache(prefs)
+        service.Notify.ensureChannels(this)
         repo.scope.launch {
             repo.seed()
             Rates.refresh(prefs)

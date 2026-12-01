@@ -5,11 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.PowerManager
+import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,13 +24,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,20 +37,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import com.yangtang.moneyledger.App
 import com.yangtang.moneyledger.backup.Backup
+import com.yangtang.moneyledger.backup.WeChatBill
 import com.yangtang.moneyledger.data.Category
 import com.yangtang.moneyledger.data.Rates
 import com.yangtang.moneyledger.service.DiagLog
+import com.yangtang.moneyledger.service.Guard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,32 +61,30 @@ fun SettingsScreen() {
     val scope = rememberCoroutineScope()
     val repo = App.repo
     val categories by repo.categories.collectAsState(initial = emptyList())
+    val accounts by repo.accounts.collectAsState(initial = emptyList())
     val lastUpdated by Rates.lastUpdated.collectAsState()
     val refreshing by Rates.refreshing.collectAsState()
 
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var resumeTick by remember { mutableIntStateOf(0) }
-    DisposableEffect(lifecycleOwner) {
-        val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_RESUME) resumeTick++
-        }
-        lifecycleOwner.lifecycle.addObserver(obs)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
-    }
-
-    val notifEnabled = remember(resumeTick) {
-        NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
-    }
-    val smsGranted = remember(resumeTick) {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
-    }
-    val batteryOk = remember(resumeTick) {
-        (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
-            .isIgnoringBatteryOptimizations(context.packageName)
-    }
+    val accEnabled by Guard.accessibilityEnabled.collectAsState()
+    val accConnected by Guard.accessibilityConnected.collectAsState()
+    val listenerEnabled by Guard.listenerEnabled.collectAsState()
+    val listenerConnected by Guard.listenerConnected.collectAsState()
+    val running by Guard.serviceRunning.collectAsState()
+    val smsGranted by Guard.smsGranted.collectAsState()
+    val notifGranted by Guard.notificationsGranted.collectAsState()
+    val batteryOk by Guard.batteryOk.collectAsState()
+    var guardEnabled by remember { mutableStateOf(Guard.enabled(context)) }
 
     fun toast(s: String) = Toast.makeText(context, s, Toast.LENGTH_SHORT).show()
     fun stamp(): String = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+
+    var billPlan by remember { mutableStateOf<WeChatBill.Plan?>(null) }
+    var confirmImport by remember { mutableStateOf(false) }
+    var newCat by remember { mutableStateOf("") }
+    var editingCat by remember { mutableStateOf<Category?>(null) }
+    var showDiag by remember { mutableStateOf(false) }
+    var diagLines by remember { mutableStateOf<List<String>>(emptyList()) }
+    var picker by remember { mutableStateOf<String?>(null) }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -136,30 +131,69 @@ fun SettingsScreen() {
             }
         }
     }
+    val billLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val plan = withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("无法读取文件")
+                    WeChatBill.plan(App.db, WeChatBill.rows(WeChatBill.decode(bytes)))
+                }
+                billPlan = plan
+            } catch (e: Exception) {
+                toast("账单读取失败：${e.message}")
+            }
+        }
+    }
     val smsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted -> toast(if (granted) "短信权限已开启" else "未授权，银行短信将无法自动记账") }
+    val notifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> if (!granted) toast("未授权，记账反馈和守护通知不会显示") }
 
-    var confirmImport by remember { mutableStateOf(false) }
-    var newCat by remember { mutableStateOf("") }
-    var editingCat by remember { mutableStateOf<Category?>(null) }
-    var showDiag by remember { mutableStateOf(false) }
-    var diagLines by remember { mutableStateOf<List<String>>(emptyList()) }
+    val wechatAccounts = accounts.filter { it.type == "WECHAT" && !it.archived }
+    val alipayAccounts = accounts.filter { it.type == "ALIPAY" && !it.archived }
+    val defaultWechat = App.prefs.getLong("default_wechat_account", 0L)
+    val defaultAlipay = App.prefs.getLong("default_alipay_account", 0L)
+    val wechatName = wechatAccounts.firstOrNull { it.id == defaultWechat }?.name
+        ?: wechatAccounts.firstOrNull()?.let { "（自动）${it.name}" } ?: "未添加微信账户"
+    val alipayName = alipayAccounts.firstOrNull { it.id == defaultAlipay }?.name
+        ?: alipayAccounts.firstOrNull()?.let { "（自动）${it.name}" } ?: "未添加支付宝账户"
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
     ) {
-        Text("自动记账权限", fontWeight = FontWeight.SemiBold, color = Graphite)
+        Text("自动记账状态", fontWeight = FontWeight.SemiBold, color = Graphite)
         Spacer(Modifier.height(8.dp))
         Card(colors = CardDefaults.cardColors(containerColor = CardWhite)) {
-            Column(Modifier.padding(16.dp)) {
-                PermissionRow("读取微信/支付宝支付通知", notifEnabled, "去开启") {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                StatusRow("无障碍读取支付页面（推荐，最稳定）", accEnabled, accConnected, "去开启") {
+                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+                Text(
+                    "在「已安装的应用/服务」里找到「资金账本自动记账」并开启。" +
+                        "只读微信、支付宝的支付结果页，不读其他应用，不上传数据。",
+                    fontSize = 11.sp, color = Muted, lineHeight = 16.sp,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+                StatusRow("读取微信/支付宝支付通知", listenerEnabled, listenerConnected, "去开启") {
                     context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 }
-                PermissionRow("接收银行短信", smsGranted, "授权") {
+                StatusRow("允许发送通知", notifGranted, true, "去开启") {
+                    if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else context.startActivity(
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    )
+                }
+                StatusRow("接收银行短信（可选）", smsGranted, true, "授权") {
                     smsLauncher.launch(Manifest.permission.RECEIVE_SMS)
                 }
-                PermissionRow("忽略电池优化", batteryOk, "去设置") {
+                StatusRow("忽略电池优化", batteryOk, true, "去设置") {
                     try {
                         context.startActivity(
                             Intent(
@@ -171,19 +205,68 @@ fun SettingsScreen() {
                         context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                     }
                 }
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("后台守护服务", fontSize = 14.sp, color = Graphite)
+                        Text(
+                            if (running) "运行中 · 常驻一条通知，减少被系统清理" else "未运行 · 开启后自动拉起",
+                            fontSize = 11.sp, color = if (running) Lcd else Muted
+                        )
+                    }
+                    Switch(
+                        checked = guardEnabled,
+                        onCheckedChange = {
+                            guardEnabled = it
+                            Guard.setEnabled(context, it)
+                        }
+                    )
+                }
             }
         }
+
         Spacer(Modifier.height(8.dp))
         Card(colors = CardDefaults.cardColors(containerColor = CardWhite)) {
             Column(Modifier.padding(16.dp)) {
-                Text("iQOO / OriginOS 额外保活（必做）", fontWeight = FontWeight.SemiBold, color = Graphite, fontSize = 14.sp)
+                Text("iQOO / OriginOS 额外设置（必做）", fontWeight = FontWeight.SemiBold, color = Graphite, fontSize = 14.sp)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "1. 设置 → 应用与权限 → 权限管理 → 自启动：允许「资金账本」\n" +
-                        "2. 设置 → 电池 → 后台高耗电：允许「资金账本」\n" +
-                        "3. 最近任务界面下拉本 App 卡片，加锁防清理",
+                    "1. i管家 → 实用工具 → 支付保险箱：关闭微信、支付宝的支付保险箱，否则支付页面会被隔离，无障碍读不到\n" +
+                        "2. 设置 → 应用与权限 → 权限管理 → 自启动：允许「资金账本」\n" +
+                        "3. 设置 → 电池 → 后台高耗电：允许「资金账本」\n" +
+                        "4. 最近任务界面下拉本 App 卡片，加锁防清理",
                     fontSize = 12.sp, color = Muted, lineHeight = 18.sp
                 )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text("默认账户", fontWeight = FontWeight.SemiBold, color = Graphite)
+        Spacer(Modifier.height(8.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = CardWhite)) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(
+                    "微信零钱 / 支付宝余额、花呗的默认记账账户；用银行卡支付时按卡号后四位自动匹配",
+                    fontSize = 11.sp, color = Muted
+                )
+                PickerRow("微信默认账户", wechatName) { if (wechatAccounts.isNotEmpty()) picker = "wechat" }
+                PickerRow("支付宝默认账户", alipayName) { if (alipayAccounts.isNotEmpty()) picker = "alipay" }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text("导入微信账单（补漏）", fontWeight = FontWeight.SemiBold, color = Graphite)
+        Spacer(Modifier.height(8.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = CardWhite)) {
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    "微信 → 我 → 服务 → 钱包 → 账单 → 右上角「常见问题」→ 下载账单 → 用于个人对账。" +
+                        "邮箱收到压缩包后解压出 CSV，传到手机再在这里选择。\n" +
+                        "已记过的按单号和时间金额自动去重，不会重复；只补流水，不改动余额。",
+                    fontSize = 12.sp, color = Muted, lineHeight = 18.sp
+                )
+                TextButton(onClick = {
+                    billLauncher.launch(arrayOf("text/*", "text/csv", "application/csv", "application/vnd.ms-excel", "*/*"))
+                }) { Text("选择账单 CSV 文件") }
             }
         }
 
@@ -192,7 +275,7 @@ fun SettingsScreen() {
         Spacer(Modifier.height(8.dp))
         Card(colors = CardDefaults.cardColors(containerColor = CardWhite)) {
             Column(Modifier.padding(16.dp)) {
-                Text("自动记账没反应时，先看这里收到过什么通知/短信", fontSize = 12.sp, color = Muted)
+                Text("自动记账没反应时，先看这里收到过什么页面/通知/短信", fontSize = 12.sp, color = Muted)
                 TextButton(onClick = {
                     scope.launch {
                         diagLines = withContext(Dispatchers.IO) { DiagLog.read(context) }
@@ -239,6 +322,10 @@ fun SettingsScreen() {
         Spacer(Modifier.height(8.dp))
         Card(colors = CardDefaults.cardColors(containerColor = CardWhite)) {
             Column(Modifier.padding(16.dp)) {
+                Text(
+                    "支出会按商家名自动归类（如 美团 → 餐饮，滴滴 → 交通）；手动改过一次的商家以后都按你改的来",
+                    fontSize = 11.sp, color = Muted
+                )
                 categories.forEach { c ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(c.name, fontSize = 14.sp, color = Graphite, modifier = Modifier.weight(1f))
@@ -264,8 +351,84 @@ fun SettingsScreen() {
         }
 
         Spacer(Modifier.height(24.dp))
-        Text("资金账本 v0.2.0 · 数据仅存本机", fontSize = 11.sp, color = Muted)
+        Text("资金账本 v0.3.0 · 数据仅存本机", fontSize = 11.sp, color = Muted)
         Spacer(Modifier.height(24.dp))
+    }
+
+    when (picker) {
+        "wechat" -> PickerDialog("微信默认账户", wechatAccounts.map { it.name }, { i ->
+            App.prefs.edit().putLong("default_wechat_account", wechatAccounts[i].id).apply()
+            picker = null
+        }, { picker = null })
+        "alipay" -> PickerDialog("支付宝默认账户", alipayAccounts.map { it.name }, { i ->
+            App.prefs.edit().putLong("default_alipay_account", alipayAccounts[i].id).apply()
+            picker = null
+        }, { picker = null })
+    }
+
+    billPlan?.let { plan ->
+        AlertDialog(
+            onDismissRequest = { billPlan = null },
+            title = { Text("导入微信账单") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (plan.inserts.isEmpty()) {
+                        Text("没有需要导入的新记录，账单里的交易都已经记过了。", fontSize = 13.sp, color = Graphite)
+                    } else {
+                        val range = if (plan.from > 0L) "${fmtDay(plan.from)} 至 ${fmtDay(plan.to)}" else ""
+                        Text(range, fontSize = 12.sp, color = Muted)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "将导入 ${plan.inserts.size} 笔：支出 ¥${fmtMoney(plan.expense)}，收入 ¥${fmtMoney(plan.income)}，转账 ${plan.transfers} 笔",
+                            fontWeight = FontWeight.SemiBold, color = Graphite, fontSize = 14.sp
+                        )
+                        Text("只补流水，不改动账户余额", fontSize = 12.sp, color = Muted)
+                        Spacer(Modifier.height(8.dp))
+                        plan.inserts.take(5).forEach {
+                            Text(
+                                "${fmtDay(it.time)} ${typeName(it.type)} ¥${fmtMoney(it.amount)} ${it.merchant.ifBlank { it.payMethod }}",
+                                fontSize = 12.sp, color = Graphite, lineHeight = 17.sp
+                            )
+                        }
+                        if (plan.inserts.size > 5) Text("…共 ${plan.inserts.size} 笔", fontSize = 12.sp, color = Muted)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "跳过：已记过 ${plan.dupExact} 笔 · 相似记录已存在 ${plan.dupSimilar} 笔 · 状态不计 ${plan.skipped} 笔",
+                        fontSize = 12.sp, color = Muted
+                    )
+                    if (plan.noAccount.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("有 ${plan.noAccount.size} 笔找不到对应账户，未导入：", color = Danger, fontSize = 13.sp)
+                        plan.noAccount.groupingBy { it.reason }.eachCount()
+                            .entries.sortedByDescending { it.value }.take(5)
+                            .forEach { (r, n) -> Text("· $r（$n 笔）", fontSize = 12.sp, color = Danger) }
+                        Text(
+                            "到「账户」页添加对应银行卡并填写卡号后四位后，再导入一次即可只补这几笔。",
+                            fontSize = 12.sp, color = Muted
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = plan.inserts.isNotEmpty(),
+                    onClick = {
+                        scope.launch {
+                            val n = plan.inserts.size
+                            withContext(Dispatchers.IO) { WeChatBill.commit(App.db, plan) }
+                            DiagLog.append(
+                                context,
+                                "微信账单导入 $n 笔（跳过 已记${plan.dupExact} 相似${plan.dupSimilar} 无账户${plan.noAccount.size} 状态${plan.skipped}）"
+                            )
+                            toast("已导入 $n 笔")
+                            billPlan = null
+                        }
+                    }
+                ) { Text("导入", color = Lcd) }
+            },
+            dismissButton = { TextButton(onClick = { billPlan = null }) { Text("取消") } }
+        )
     }
 
     if (showDiag) {
@@ -340,12 +503,30 @@ fun SettingsScreen() {
 }
 
 @Composable
-private fun PermissionRow(title: String, ok: Boolean, action: String, onAction: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun StatusRow(title: String, ok: Boolean, connected: Boolean, action: String, onAction: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 14.sp, color = Graphite)
-            Text(if (ok) "已开启" else "未开启", fontSize = 11.sp, color = if (ok) Lcd else Danger)
+            Text(
+                when {
+                    ok && connected -> "已开启"
+                    ok -> "已授权，等待系统连接…"
+                    else -> "未开启"
+                },
+                fontSize = 11.sp, color = if (ok && connected) Lcd else if (ok) Muted else Danger
+            )
         }
         if (!ok) TextButton(onClick = onAction) { Text(action) }
+    }
+}
+
+@Composable
+private fun PickerRow(title: String, value: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp).clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, fontSize = 14.sp, color = Graphite, modifier = Modifier.weight(1f))
+        Text(value, fontSize = 13.sp, color = Lcd)
     }
 }

@@ -4,6 +4,7 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.yangtang.moneyledger.App
+import com.yangtang.moneyledger.data.Routing
 import com.yangtang.moneyledger.data.Txn
 import com.yangtang.moneyledger.parse.NotificationParser
 import kotlinx.coroutines.launch
@@ -11,12 +12,18 @@ import kotlinx.coroutines.launch
 class PaymentNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
+        Guard.listenerConnected.value = true
         DiagLog.append(this, "通知监听服务已连接")
+    }
+
+    override fun onListenerDisconnected() {
+        Guard.listenerConnected.value = false
+        DiagLog.append(this, "通知监听服务已断开")
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val pkg = sbn.packageName
-        if (pkg != "com.tencent.mm" && pkg != "com.eg.android.AlipayGphone") return
+        if (pkg != PaymentAccessibilityService.WECHAT && pkg != PaymentAccessibilityService.ALIPAY) return
         val extras = sbn.notification.extras
         val title = extras.getString(Notification.EXTRA_TITLE) ?: ""
         var text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
@@ -27,11 +34,11 @@ class PaymentNotificationListener : NotificationListenerService() {
             ?.joinToString(" / ") ?: ""
         if (msgText.length > text.length) text = msgText
 
-        val tag = if (pkg == "com.tencent.mm") "微信" else "支付宝"
+        val tag = if (pkg == PaymentAccessibilityService.WECHAT) "微信" else "支付宝"
         DiagLog.append(this, "[$tag] 标题=$title 内容=$text")
         if (text.isBlank() && title.isBlank()) return
 
-        val parsed = if (pkg == "com.tencent.mm") {
+        val parsed = if (pkg == PaymentAccessibilityService.WECHAT) {
             NotificationParser.parseWechat(title, text)
         } else {
             NotificationParser.parseAlipay(title, text)
@@ -42,28 +49,36 @@ class PaymentNotificationListener : NotificationListenerService() {
         }
         DiagLog.append(this, "[$tag] 解析 ${parsed.type} ${parsed.amount} 商家=${parsed.merchant}")
 
-        val accountType = if (pkg == "com.tencent.mm") "WECHAT" else "ALIPAY"
+        val channel = if (pkg == PaymentAccessibilityService.WECHAT) "WECHAT" else "ALIPAY"
         App.repo.scope.launch {
-            val acc = App.repo.firstAccountOfType(accountType)
+            val repo = App.repo
+            val route = Routing.resolve(payMethod = null, channel = channel, kind = parsed.kind)
+            val acc = route.accountId?.let { repo.accountById(it) }
             if (acc == null) {
                 DiagLog.append(this@PaymentNotificationListener, "[$tag] 找不到对应账户，未入账")
                 return@launch
             }
-            val id = App.repo.record(
+            val catId = if (parsed.type == "EXPENSE") repo.resolveCategory(parsed.merchant) else null
+            val id = repo.record(
                 Txn(
                     accountId = acc.id,
                     type = parsed.type,
                     amount = parsed.amount,
                     merchant = parsed.merchant,
+                    categoryId = catId,
                     time = System.currentTimeMillis(),
                     source = "NOTIFY",
-                    raw = "$title|$text"
+                    raw = "NOTIFY|$title|$text",
+                    toAccountId = route.toAccountId
                 )
             )
-            DiagLog.append(
-                this@PaymentNotificationListener,
-                if (id != null) "[$tag] 已入账 id=$id" else "[$tag] 10分钟内重复通知，跳过"
-            )
+            if (id == null) {
+                DiagLog.append(this@PaymentNotificationListener, "[$tag] 疑似重复，跳过")
+                return@launch
+            }
+            val catName = catId?.let { repo.categoryById(it)?.name }
+            DiagLog.append(this@PaymentNotificationListener, "[$tag] 已入账 id=$id${if (catName != null) " [$catName]" else ""}")
+            Notify.captured(this@PaymentNotificationListener, parsed.type, parsed.amount, parsed.merchant, catName)
         }
     }
 }
