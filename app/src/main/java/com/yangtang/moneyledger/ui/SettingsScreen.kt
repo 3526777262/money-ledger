@@ -10,19 +10,31 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -45,6 +57,7 @@ import com.yangtang.moneyledger.App
 import com.yangtang.moneyledger.backup.Backup
 import com.yangtang.moneyledger.backup.WeChatBill
 import com.yangtang.moneyledger.data.Category
+import com.yangtang.moneyledger.data.DefaultRules
 import com.yangtang.moneyledger.data.Rates
 import com.yangtang.moneyledger.service.DiagLog
 import com.yangtang.moneyledger.service.Guard
@@ -62,6 +75,7 @@ fun SettingsScreen() {
     val repo = App.repo
     val categories by repo.categories.collectAsState(initial = emptyList())
     val accounts by repo.accounts.collectAsState(initial = emptyList())
+    val keywordRules by repo.keywordRules.collectAsState(initial = emptyList())
     val lastUpdated by Rates.lastUpdated.collectAsState()
     val refreshing by Rates.refreshing.collectAsState()
 
@@ -82,6 +96,7 @@ fun SettingsScreen() {
     var confirmImport by remember { mutableStateOf(false) }
     var newCat by remember { mutableStateOf("") }
     var editingCat by remember { mutableStateOf<Category?>(null) }
+    var ruleCat by remember { mutableStateOf<Category?>(null) }
     var showDiag by remember { mutableStateOf(false) }
     var diagLines by remember { mutableStateOf<List<String>>(emptyList()) }
     var picker by remember { mutableStateOf<String?>(null) }
@@ -318,17 +333,25 @@ fun SettingsScreen() {
         }
 
         Spacer(Modifier.height(16.dp))
-        Text("分类管理", fontWeight = FontWeight.SemiBold, color = Graphite)
+        Text("分类与归类规则", fontWeight = FontWeight.SemiBold, color = Graphite)
         Spacer(Modifier.height(8.dp))
         Card(colors = CardDefaults.cardColors(containerColor = CardWhite)) {
             Column(Modifier.padding(16.dp)) {
                 Text(
-                    "支出会按商家名自动归类（如 美团 → 餐饮，滴滴 → 交通）；手动改过一次的商家以后都按你改的来",
-                    fontSize = 11.sp, color = Muted
+                    "支出按 商家/备注 里的关键词自动归类：我的关键词 > 手动改过的商家 > 内置关键词。点「规则」查看或添加",
+                    fontSize = 11.sp, color = Muted, lineHeight = 16.sp
                 )
+                Spacer(Modifier.height(4.dp))
                 categories.forEach { c ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(c.name, fontSize = 14.sp, color = Graphite, modifier = Modifier.weight(1f))
+                        Box(Modifier.size(8.dp).background(categoryColor(categories, c.id), CircleShape))
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(c.name, fontSize = 14.sp, color = Graphite)
+                            val n = keywordRules.count { it.categoryId == c.id }
+                            if (n > 0) Text("$n 条自定义关键词", fontSize = 11.sp, color = Lcd)
+                        }
+                        TextButton(onClick = { ruleCat = c }) { Text("规则") }
                         TextButton(onClick = { editingCat = c }) { Text("编辑") }
                     }
                 }
@@ -351,9 +374,11 @@ fun SettingsScreen() {
         }
 
         Spacer(Modifier.height(24.dp))
-        Text("资金账本 v0.3.0 · 数据仅存本机", fontSize = 11.sp, color = Muted)
+        Text("资金账本 v0.5.0 · 数据仅存本机", fontSize = 11.sp, color = Muted)
         Spacer(Modifier.height(24.dp))
     }
+
+    ruleCat?.let { c -> CategoryRuleDialog(c) { ruleCat = null } }
 
     when (picker) {
         "wechat" -> PickerDialog("微信默认账户", wechatAccounts.map { it.name }, { i ->
@@ -500,6 +525,84 @@ fun SettingsScreen() {
             dismissButton = { TextButton(onClick = { editingCat = null }) { Text("取消") } }
         )
     }
+}
+
+@Composable
+/** 某个分类的归类规则：内置关键词只读；自定义关键词可删、可加（可选回填）。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CategoryRuleDialog(c: Category, onDismiss: () -> Unit) {
+    val repo = App.repo
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val rules by repo.keywordRules.collectAsState(initial = emptyList())
+    val mine = rules.filter { it.categoryId == c.id }
+    val builtin = DefaultRules.RULES[c.name] ?: emptyList()
+    var keyword by remember { mutableStateOf("") }
+
+    fun toast(s: String) = Toast.makeText(context, s, Toast.LENGTH_SHORT).show()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("「${c.name}」的归类规则") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("内置关键词（只读）", fontSize = 12.sp, color = Muted)
+                Text(builtin.ifEmpty { listOf("无") }.joinToString("、"), fontSize = 12.sp, color = Graphite, lineHeight = 17.sp)
+                Spacer(Modifier.height(10.dp))
+                Text("我的关键词（优先级最高，点一下删除）", fontSize = 12.sp, color = Muted)
+                if (mine.isEmpty()) Text("还没有", fontSize = 12.sp, color = Muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    mine.forEach { r ->
+                        InputChip(
+                            selected = false,
+                            onClick = { scope.launch { repo.deleteKeyword(r.keyword) } },
+                            label = { Text(r.keyword, fontSize = 12.sp) },
+                            trailingIcon = { Icon(Icons.Default.Close, "删除", Modifier.size(16.dp)) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = keyword, onValueChange = { keyword = it },
+                    label = { Text("新关键词，如 星巴克 / 地铁") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "「添加并回填」会把已有的、商家或备注包含该词的未分类支出一起归到「${c.name}」",
+                    fontSize = 11.sp, color = Muted, lineHeight = 16.sp
+                )
+                Spacer(Modifier.height(4.dp))
+                Row {
+                    TextButton(
+                        enabled = keyword.isNotBlank(),
+                        onClick = {
+                            val k = keyword.trim()
+                            scope.launch {
+                                repo.applyKeyword(k, c.id, backfill = false)
+                                keyword = ""
+                                toast("已添加规则")
+                            }
+                        }
+                    ) { Text("仅添加") }
+                    TextButton(
+                        enabled = keyword.isNotBlank(),
+                        onClick = {
+                            val k = keyword.trim()
+                            scope.launch {
+                                val n = repo.applyKeyword(k, c.id, backfill = true)
+                                keyword = ""
+                                toast(if (n > 0) "已添加规则，回填 $n 笔" else "已添加规则")
+                            }
+                        }
+                    ) { Text("添加并回填", color = Lcd) }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
+    )
 }
 
 @Composable

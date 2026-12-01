@@ -64,6 +64,15 @@ interface TxnDao {
     @Query("SELECT DISTINCT merchant FROM txns WHERE merchant != '' ORDER BY merchant")
     fun merchants(): Flow<List<String>>
 
+    @Query("SELECT * FROM txns WHERE type = 'EXPENSE' AND categoryId IS NULL")
+    suspend fun uncategorizedExpenses(): List<Txn>
+
+    @Query("SELECT COUNT(*) FROM txns WHERE needsReview = 1 OR (type = 'EXPENSE' AND categoryId IS NULL)")
+    fun pendingCount(): Flow<Int>
+
+    @Query("UPDATE txns SET categoryId = :categoryId WHERE type = 'EXPENSE' AND categoryId IS NULL AND merchant = :merchant")
+    suspend fun categorizeByMerchant(merchant: String, categoryId: Long)
+
     @Query("SELECT * FROM txns")
     suspend fun allOnce(): List<Txn>
 
@@ -116,5 +125,23 @@ interface RuleDao {
     suspend fun upsert(r: MerchantRule)
 
     @Query("DELETE FROM merchant_rules")
+    suspend fun clear()
+}
+
+@Dao
+interface KeywordRuleDao {
+    @Query("SELECT * FROM keyword_rules ORDER BY keyword")
+    fun all(): Flow<List<KeywordRule>>
+
+    @Query("SELECT * FROM keyword_rules ORDER BY keyword")
+    suspend fun allOnce(): List<KeywordRule>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(r: KeywordRule)
+
+    @Query("DELETE FROM keyword_rules WHERE keyword = :keyword")
+    suspend fun delete(keyword: String)
+
+    @Query("DELETE FROM keyword_rules")
     suspend fun clear()
 }

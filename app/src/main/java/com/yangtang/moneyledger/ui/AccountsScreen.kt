@@ -40,24 +40,15 @@ import com.yangtang.moneyledger.data.Account
 import com.yangtang.moneyledger.data.BANKS
 import com.yangtang.moneyledger.data.COIN_SYMBOLS
 import com.yangtang.moneyledger.data.FIAT_CURRENCIES
-import com.yangtang.moneyledger.data.Rates
 import com.yangtang.moneyledger.data.currencySymbol
 import kotlinx.coroutines.launch
 
 @Composable
-fun AccountsScreen() {
+fun AccountsScreen(onBack: () -> Unit) {
     val repo = App.repo
-    val scope = rememberCoroutineScope()
     val accounts by repo.accounts.collectAsState(initial = emptyList())
-    Rates.fx.collectAsState()
-    Rates.coin.collectAsState()
-    val lastUpdated by Rates.lastUpdated.collectAsState()
-    val refreshing by Rates.refreshing.collectAsState()
     var editing by remember { mutableStateOf<Account?>(null) }
     var creating by remember { mutableStateOf(false) }
-
-    val total = accounts.sumOf { Rates.cnyValue(it) ?: 0.0 }
-    val missing = accounts.count { Rates.cnyValue(it) == null }
 
     Scaffold(
         containerColor = Porcelain,
@@ -74,37 +65,14 @@ fun AccountsScreen() {
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
         ) {
-            Card(colors = CardDefaults.cardColors(containerColor = CardWhite)) {
-                Column(Modifier.padding(20.dp)) {
-                    Text("总资产（折合人民币）", color = Muted, fontSize = 13.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "¥ ${fmtMoney(total)}",
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Graphite
-                    )
-                    if (missing > 0) {
-                        Text("$missing 个账户缺汇率，未计入", color = Danger, fontSize = 12.sp)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            if (lastUpdated > 0L) "汇率/币价更新于 ${fmtTime(lastUpdated)}" else "汇率尚未获取",
-                            fontSize = 12.sp,
-                            color = Muted
-                        )
-                        Spacer(Modifier.weight(1f))
-                        TextButton(
-                            onClick = { scope.launch { Rates.refresh(App.prefs) } },
-                            enabled = !refreshing
-                        ) { Text(if (refreshing) "更新中…" else "刷新") }
-                    }
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onBack) { Text("‹ 总览", color = Lcd) }
+                Text("账户", fontWeight = FontWeight.SemiBold, color = Graphite, fontSize = 16.sp)
             }
-            Spacer(Modifier.height(12.dp))
-            GuardStatusCard()
-            Spacer(Modifier.height(12.dp))
+            Text(
+                "点账户可改名 / 校准余额；银行卡填卡号后四位，短信才能自动对应",
+                fontSize = 11.sp, color = Muted, modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
+            )
             accounts.forEach { acc ->
                 Card(
                     modifier = Modifier

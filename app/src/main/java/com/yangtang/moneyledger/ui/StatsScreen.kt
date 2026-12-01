@@ -29,45 +29,48 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yangtang.moneyledger.App
-import java.util.Calendar
-
-private fun periodStart(kind: String): Long {
-    val cal = Calendar.getInstance()
-    cal.firstDayOfWeek = Calendar.MONDAY
-    cal.set(Calendar.HOUR_OF_DAY, 0)
-    cal.set(Calendar.MINUTE, 0)
-    cal.set(Calendar.SECOND, 0)
-    cal.set(Calendar.MILLISECOND, 0)
-    when (kind) {
-        "week" -> cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-        "month" -> cal.set(Calendar.DAY_OF_MONTH, 1)
-        "year" -> cal.set(Calendar.DAY_OF_YEAR, 1)
-    }
-    return cal.timeInMillis
-}
+import java.util.Locale
 
 @Composable
 fun StatsScreen() {
     val repo = App.repo
     var period by remember { mutableStateOf("month") }
-    val start = remember(period) { periodStart(period) }
-    val txns by repo.txnsBetween(start, System.currentTimeMillis()).collectAsState(initial = emptyList())
+    val now = System.currentTimeMillis()
+    val start = periodStart(period, now)
+    val months = monthStarts(now, 6)
+    val windowStart = minOf(start, months.first())
+    val txns by remember(windowStart) { repo.txnsBetween(windowStart, Long.MAX_VALUE) }
+        .collectAsState(initial = emptyList())
     val categories by repo.categories.collectAsState(initial = emptyList())
     val catMap = categories.associateBy { it.id }
 
-    val expenses = txns.filter { it.type == "EXPENSE" }
+    val expenses = txns.filter { it.type == "EXPENSE" && it.time >= start }
     val total = expenses.sumOf { it.amount }
 
-    data class Slice(val name: String, val amount: Double, val color: androidx.compose.ui.graphics.Color)
+    data class Slice(val name: String, val amount: Double, val color: Color)
 
     val slices = expenses.groupBy { it.categoryId }
-        .map { (catId, list) -> (catMap[catId]?.name ?: "未分类") to list.sumOf { it.amount } }
-        .sortedByDescending { it.second }
-        .mapIndexed { i, (name, amt) -> Slice(name, amt, PIE_COLORS[i % PIE_COLORS.size]) }
+        .map { (catId, list) ->
+            val cat = catId?.let { catMap[it] }
+            Slice(
+                cat?.name ?: "未分类",
+                list.sumOf { it.amount },
+                cat?.let { categoryColor(categories, it.id) } ?: UncategorizedColor
+            )
+        }
+        .sortedByDescending { it.amount }
 
     data class Rank(val merchant: String, val amount: Double, val count: Int)
 
@@ -76,6 +79,11 @@ fun StatsScreen() {
         .sortedByDescending { it.amount }
         .take(10)
     val maxRank = ranking.firstOrNull()?.amount ?: 1.0
+
+    val monthly = months.map { ms ->
+        val next = nextMonthStart(ms)
+        ms to txns.filter { it.type == "EXPENSE" && it.time >= ms && it.time < next }.sumOf { it.amount }
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
@@ -89,43 +97,55 @@ fun StatsScreen() {
 
         Card(colors = CardDefaults.cardColors(containerColor = CardWhite)) {
             Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("近 6 个月支出", fontWeight = FontWeight.SemiBold, color = Graphite, modifier = Modifier.weight(1f))
+                    Text(fmtMonth(months.last()) + " ¥${fmtMoney(monthly.last().second)}", fontSize = 12.sp, color = Muted, style = NumStyle)
+                }
+                Spacer(Modifier.height(12.dp))
+                MonthBars(monthly)
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Card(colors = CardDefaults.cardColors(containerColor = CardWhite)) {
+            Column(Modifier.padding(16.dp)) {
                 Text("分类占比", fontWeight = FontWeight.SemiBold, color = Graphite)
                 Spacer(Modifier.height(12.dp))
                 if (expenses.isEmpty()) {
                     Text("这个周期还没有支出记录", color = Muted, fontSize = 13.sp)
                 } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Canvas(Modifier.size(160.dp)) {
-                                var startAngle = -90f
-                                slices.forEach { s ->
-                                    val sweep = (s.amount / total * 360).toFloat()
-                                    drawArc(color = s.color, startAngle = startAngle, sweepAngle = sweep, useCenter = true)
-                                    startAngle += sweep
-                                }
-                                drawCircle(color = CardWhite, radius = size.minDimension * 0.30f)
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("总支出", fontSize = 11.sp, color = Muted)
-                                Text("¥${fmtMoney(total)}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Graphite)
-                            }
-                        }
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Canvas(Modifier.size(160.dp)) {
+                            var startAngle = -90f
                             slices.forEach { s ->
-                                Row(
-                                    Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(Modifier.size(10.dp).background(s.color, CircleShape))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(s.name, fontSize = 12.sp, color = Graphite, modifier = Modifier.weight(1f))
-                                    Text(
-                                        "¥${fmtMoney(s.amount)} · ${String.format(java.util.Locale.US, "%.0f", s.amount / total * 100)}%",
-                                        fontSize = 11.sp, color = Muted
-                                    )
-                                }
+                                val sweep = (s.amount / total * 360).toFloat()
+                                drawArc(color = s.color, startAngle = startAngle, sweepAngle = sweep, useCenter = true)
+                                startAngle += sweep
                             }
+                            drawCircle(color = CardWhite, radius = size.minDimension * 0.30f)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("总支出", fontSize = 11.sp, color = Muted)
+                            Text("¥${fmtMoney(total)}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Graphite, style = NumStyle)
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    slices.forEach { s ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.size(10.dp).background(s.color, CircleShape))
+                            Spacer(Modifier.width(8.dp))
+                            Text(s.name, fontSize = 13.sp, color = Graphite, modifier = Modifier.weight(1f))
+                            Text("¥${fmtMoney(s.amount)}", fontSize = 12.sp, color = Graphite, style = NumStyle)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                "${String.format(Locale.US, "%.0f", s.amount / total * 100)}%",
+                                fontSize = 12.sp, color = Muted, style = NumStyle,
+                                textAlign = TextAlign.End, modifier = Modifier.width(36.dp)
+                            )
                         }
                     }
                 }
@@ -152,7 +172,7 @@ fun StatsScreen() {
                         Column(Modifier.weight(1f)) {
                             Row {
                                 Text(r.merchant, fontSize = 13.sp, color = Graphite, modifier = Modifier.weight(1f), maxLines = 1)
-                                Text("¥${fmtMoney(r.amount)}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Graphite)
+                                Text("¥${fmtMoney(r.amount)}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Graphite, style = NumStyle)
                             }
                             Spacer(Modifier.height(3.dp))
                             LinearProgressIndicator(
@@ -168,5 +188,51 @@ fun StatsScreen() {
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+private fun compactMoney(v: Double): String =
+    if (v >= 10000) String.format(Locale.US, "%.1f万", v / 10000) else String.format(Locale.US, "%.0f", v)
+
+/** 近 N 个月支出柱状图：当月用主题色，其余浅一档；有值的柱子上方标金额。 */
+@Composable
+private fun MonthBars(months: List<Pair<Long, Double>>) {
+    val max = months.maxOf { it.second }.coerceAtLeast(1.0)
+    val measurer = rememberTextMeasurer()
+    val labelStyle = TextStyle(fontSize = 9.sp, color = Muted)
+
+    Column {
+        Canvas(Modifier.fillMaxWidth().height(130.dp)) {
+            val slot = size.width / months.size
+            val barW = slot * 0.45f
+            val chartH = size.height - 30f
+            months.forEachIndexed { i, (_, v) ->
+                val h = if (v > 0) (v / max * chartH).toFloat().coerceAtLeast(4f) else 2f
+                val x = slot * i + (slot - barW) / 2
+                val top = size.height - h
+                drawRoundRect(
+                    color = if (i == months.lastIndex) Lcd else LcdBright,
+                    topLeft = Offset(x, top),
+                    size = Size(barW, h),
+                    cornerRadius = CornerRadius(6f, 6f)
+                )
+                if (v > 0) {
+                    val label = measurer.measure(compactMoney(v), labelStyle, maxLines = 1)
+                    drawText(
+                        label,
+                        topLeft = Offset(slot * i + (slot - label.size.width) / 2f, top - label.size.height - 2f)
+                    )
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            months.forEach { (ms, _) ->
+                Text(
+                    fmtMonth(ms), fontSize = 11.sp,
+                    color = if (ms == months.last()) Graphite else Muted,
+                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f)
+                )
+            }
+        }
     }
 }
