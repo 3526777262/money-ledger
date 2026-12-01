@@ -10,10 +10,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -24,6 +26,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.compose.NavHost
@@ -34,9 +38,11 @@ import com.yangtang.moneyledger.service.Guard
 import com.yangtang.moneyledger.ui.AccountsScreen
 import com.yangtang.moneyledger.ui.CardWhite
 import com.yangtang.moneyledger.ui.Graphite
+import com.yangtang.moneyledger.ui.HomeScreen
 import com.yangtang.moneyledger.ui.Lcd
 import com.yangtang.moneyledger.ui.MoneyTheme
 import com.yangtang.moneyledger.ui.Muted
+import com.yangtang.moneyledger.ui.QuickAddSheet
 import com.yangtang.moneyledger.ui.SettingsScreen
 import com.yangtang.moneyledger.ui.StatsScreen
 import com.yangtang.moneyledger.ui.TxnsScreen
@@ -84,21 +90,27 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 fun MainScreen(startTab: String? = null, onTabHandled: () -> Unit = {}) {
     val nav = rememberNavController()
     val tabs = listOf(
-        Tab("accounts", "账户", Icons.Default.Home),
+        Tab("home", "总览", Icons.Default.Home),
         Tab("txns", "流水", Icons.Default.List),
         Tab("stats", "统计", Icons.Default.DateRange),
         Tab("settings", "设置", Icons.Default.Settings)
     )
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
+    var filterRequest by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var showAdd by remember { mutableStateOf(false) }
+
+    fun openTab(route: String) {
+        nav.navigate(route) {
+            popUpTo("home") { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
 
     LaunchedEffect(startTab) {
         if (startTab != null && tabs.any { it.route == startTab }) {
-            nav.navigate(startTab) {
-                popUpTo("accounts") { saveState = true }
-                launchSingleTop = true
-                restoreState = true
-            }
+            openTab(startTab)
             onTabHandled()
         }
     }
@@ -110,13 +122,7 @@ fun MainScreen(startTab: String? = null, onTabHandled: () -> Unit = {}) {
                 tabs.forEach { tab ->
                     NavigationBarItem(
                         selected = current == tab.route,
-                        onClick = {
-                            nav.navigate(tab.route) {
-                                popUpTo("accounts") { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { openTab(tab.route) },
                         icon = { Icon(tab.icon, tab.label) },
                         label = { Text(tab.label) },
                         colors = NavigationBarItemDefaults.colors(
@@ -129,13 +135,36 @@ fun MainScreen(startTab: String? = null, onTabHandled: () -> Unit = {}) {
                     )
                 }
             }
+        },
+        floatingActionButton = {
+            if (current == "home") {
+                FloatingActionButton(onClick = { showAdd = true }, containerColor = Lcd) {
+                    Icon(Icons.Default.Add, "记一笔", tint = CardWhite)
+                }
+            }
         }
     ) { padding ->
-        NavHost(nav, startDestination = "accounts", modifier = Modifier.padding(padding)) {
-            composable("accounts") { AccountsScreen() }
-            composable("txns") { TxnsScreen() }
+        NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding)) {
+            composable("home") {
+                HomeScreen(
+                    onOpenPending = {
+                        filterRequest = "REVIEW" to System.currentTimeMillis()
+                        openTab("txns")
+                    },
+                    onOpenAll = {
+                        filterRequest = "ALL" to System.currentTimeMillis()
+                        openTab("txns")
+                    },
+                    onOpenAccounts = { nav.navigate("accounts") },
+                    onOpenSettings = { openTab("settings") }
+                )
+            }
+            composable("accounts") { AccountsScreen(onBack = { nav.popBackStack() }) }
+            composable("txns") { TxnsScreen(filterRequest) }
             composable("stats") { StatsScreen() }
             composable("settings") { SettingsScreen() }
         }
     }
+
+    if (showAdd) QuickAddSheet { showAdd = false }
 }

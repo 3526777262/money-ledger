@@ -1,7 +1,5 @@
 package com.yangtang.moneyledger.ui
 
-import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,16 +18,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yangtang.moneyledger.MainActivity
 import com.yangtang.moneyledger.service.Guard
 
 @Composable
-fun GuardStatusCard() {
-    val context = LocalContext.current
+fun GuardStatusCard(onClick: () -> Unit) {
     val accEnabled by Guard.accessibilityEnabled.collectAsState()
     val accConnected by Guard.accessibilityConnected.collectAsState()
     val listenerEnabled by Guard.listenerEnabled.collectAsState()
@@ -46,7 +41,7 @@ fun GuardStatusCard() {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { openSettings(context) },
+            .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = CardWhite)
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -94,13 +89,4 @@ private fun Dot(label: String, state: Int) {
         Spacer(Modifier.size(3.dp))
         Text(text, fontSize = 11.sp, color = color)
     }
-}
-
-private fun openSettings(context: Context) {
-    context.startActivity(
-        Intent(context, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
-            putExtra("tab", "settings")
-        }
-    )
 }

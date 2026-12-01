@@ -20,7 +20,9 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         prefs = getSharedPreferences("money-ledger", MODE_PRIVATE)
-        db = Room.databaseBuilder(this, AppDatabase::class.java, "ledger.db").build()
+        db = Room.databaseBuilder(this, AppDatabase::class.java, "ledger.db")
+            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .build()
         repo = Repo(db, prefs)
         Rates.loadCache(prefs)
         Notify.ensureChannels(this)

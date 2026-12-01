@@ -3,6 +3,7 @@ package com.yangtang.moneyledger.backup
 import com.yangtang.moneyledger.data.Account
 import com.yangtang.moneyledger.data.AppDatabase
 import com.yangtang.moneyledger.data.Category
+import com.yangtang.moneyledger.data.KeywordRule
 import com.yangtang.moneyledger.data.MerchantRule
 import com.yangtang.moneyledger.data.Txn
 import org.json.JSONArray
@@ -16,7 +17,7 @@ object Backup {
     suspend fun exportJson(db: AppDatabase): String {
         val root = JSONObject()
         root.put("app", "money-ledger")
-        root.put("version", 1)
+        root.put("version", 2)
         root.put("exportedAt", System.currentTimeMillis())
 
         val accounts = JSONArray()
@@ -58,6 +59,14 @@ object Backup {
             })
         }
         root.put("rules", rules)
+
+        val keywords = JSONArray()
+        for (k in db.keywordRuleDao().allOnce()) {
+            keywords.put(JSONObject().apply {
+                put("keyword", k.keyword); put("categoryId", k.categoryId)
+            })
+        }
+        root.put("keywordRules", keywords)
         return root.toString(2)
     }
 
@@ -109,15 +118,24 @@ object Backup {
             val o = ruleArr.getJSONObject(i)
             rules.add(MerchantRule(o.getString("merchant"), o.getLong("categoryId")))
         }
+        // v1 备份没有 keywordRules，按空处理
+        val keywords = mutableListOf<KeywordRule>()
+        val kwArr = root.optJSONArray("keywordRules") ?: JSONArray()
+        for (i in 0 until kwArr.length()) {
+            val o = kwArr.getJSONObject(i)
+            keywords.add(KeywordRule(o.getString("keyword"), o.getLong("categoryId")))
+        }
 
         db.txnDao().clear()
         db.accountDao().clear()
         db.categoryDao().clear()
         db.ruleDao().clear()
+        db.keywordRuleDao().clear()
         cats.forEach { db.categoryDao().insert(it) }
         accounts.forEach { db.accountDao().insert(it) }
         txns.forEach { db.txnDao().insert(it) }
         rules.forEach { db.ruleDao().upsert(it) }
+        keywords.forEach { db.keywordRuleDao().upsert(it) }
     }
 
     suspend fun exportCsv(db: AppDatabase): String {

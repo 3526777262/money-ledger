@@ -44,3 +44,9 @@ data class MerchantRule(
     val merchant: String,
     val categoryId: Long
 )
+
+@Entity(tableName = "keyword_rules", primaryKeys = ["keyword"])
+data class KeywordRule(
+    val keyword: String,
+    val categoryId: Long
+)

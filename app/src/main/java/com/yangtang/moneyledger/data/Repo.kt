@@ -14,9 +14,11 @@ class Repo(private val db: AppDatabase, private val prefs: SharedPreferences) {
     val accounts: Flow<List<Account>> = db.accountDao().all()
     val categories: Flow<List<Category>> = db.categoryDao().all()
     val merchants: Flow<List<String>> = db.txnDao().merchants()
+    val keywordRules: Flow<List<KeywordRule>> = db.keywordRuleDao().all()
 
     fun recentTxns(limit: Int = 500): Flow<List<Txn>> = db.txnDao().recent(limit)
     fun txnsBetween(start: Long, end: Long): Flow<List<Txn>> = db.txnDao().between(start, end)
+    val pendingCount: Flow<Int> = db.txnDao().pendingCount()
 
     suspend fun seed() {
         if (db.accountDao().count() == 0) {
@@ -130,15 +132,26 @@ class Repo(private val db: AppDatabase, private val prefs: SharedPreferences) {
         db.accountDao().update(acc.copy(balance = acc.balance + delta))
     }
 
-    /** 分类优先级：用户改过的商家 > 内置关键词；都不中则 null（「其他」只给用户明确选择）。 */
+    /** 分类优先级：用户自定义关键词 > 用户改过的商家 > 内置关键词；都不中则 null（「其他」只给用户明确选择）。 */
     suspend fun resolveCategory(merchant: String, note: String = ""): Long? {
         val m = merchant.trim()
+        val text = "$m ${note.trim()}".lowercase()
+        val custom = db.keywordRuleDao().allOnce()
+        var bestCustom: Long? = null
+        var bestCustomLen = 0
+        for (r in custom) {
+            val k = r.keyword.trim().lowercase()
+            if (k.isNotEmpty() && k.length > bestCustomLen && k in text) {
+                bestCustom = r.categoryId
+                bestCustomLen = k.length
+            }
+        }
+        if (bestCustom != null) return bestCustom
         if (m.isBlank()) return null
         db.ruleDao().get(m)?.let { return it.categoryId }
         val categories = db.categoryDao().allOnce()
         if (categories.isEmpty()) return null
         val idByName = categories.associateBy { it.name }
-        val text = "$m ${note.trim()}".lowercase()
         var bestId: Long? = null
         var bestLen = 0
         for ((cat, keywords) in DefaultRules.RULES) {
@@ -153,6 +166,40 @@ class Repo(private val db: AppDatabase, private val prefs: SharedPreferences) {
         }
         return bestId
     }
+
+    /** 待补全行一键归类：记这一笔 + 同商家其他未分类流水一起归；返回回填笔数。 */
+    suspend fun assignCategory(txn: Txn, categoryId: Long): Int {
+        var backfilled = 0
+        db.withTransaction {
+            db.txnDao().update(txn.copy(categoryId = categoryId, needsReview = txn.merchant.isBlank()))
+            if (txn.merchant.isNotBlank()) {
+                db.ruleDao().upsert(MerchantRule(txn.merchant.trim(), categoryId))
+                backfilled = backfillByMerchant(txn.merchant.trim(), categoryId)
+            }
+        }
+        return backfilled
+    }
+
+    private suspend fun backfillByMerchant(merchant: String, categoryId: Long): Int {
+        val pending = db.txnDao().uncategorizedExpenses().filter { it.merchant.trim() == merchant }
+        pending.forEach { db.txnDao().update(it.copy(categoryId = categoryId)) }
+        return pending.size
+    }
+
+    /** 新增自定义关键词；backfill 时把商家/备注包含该词的未分类支出一起归。返回回填笔数。 */
+    suspend fun applyKeyword(keyword: String, categoryId: Long, backfill: Boolean): Int {
+        val k = keyword.trim()
+        require(k.isNotEmpty()) { "关键词不能为空" }
+        db.keywordRuleDao().upsert(KeywordRule(k, categoryId))
+        if (!backfill) return 0
+        val lower = k.lowercase()
+        val pending = db.txnDao().uncategorizedExpenses()
+            .filter { it.merchant.lowercase().contains(lower) || it.note.lowercase().contains(lower) }
+        db.withTransaction { pending.forEach { db.txnDao().update(it.copy(categoryId = categoryId)) } }
+        return pending.size
+    }
+
+    suspend fun deleteKeyword(keyword: String) = db.keywordRuleDao().delete(keyword)
 
     suspend fun updateTxn(new: Txn) {
         var n = new
@@ -176,6 +223,14 @@ class Repo(private val db: AppDatabase, private val prefs: SharedPreferences) {
         db.withTransaction {
             applyBalance(t, -1)
             db.txnDao().delete(t)
+        }
+    }
+
+    /** 撤销删除：原样放回并恢复余额，不走 record() 的去重。 */
+    suspend fun restore(t: Txn) {
+        db.withTransaction {
+            db.txnDao().insert(t.copy(id = 0))
+            applyBalance(t, 1)
         }
     }
 
@@ -228,6 +283,7 @@ class Repo(private val db: AppDatabase, private val prefs: SharedPreferences) {
             db.accountDao().clear()
             db.categoryDao().clear()
             db.ruleDao().clear()
+            db.keywordRuleDao().clear()
         }
     }
 }
