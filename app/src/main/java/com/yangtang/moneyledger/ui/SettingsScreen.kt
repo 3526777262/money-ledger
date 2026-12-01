@@ -48,7 +48,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -79,8 +81,11 @@ fun SettingsScreen() {
     val lastUpdated by Rates.lastUpdated.collectAsState()
     val refreshing by Rates.refreshing.collectAsState()
 
-    val accEnabled by Guard.accessibilityEnabled.collectAsState()
-    val accConnected by Guard.accessibilityConnected.collectAsState()
+    val preciseGranted by Guard.preciseGranted.collectAsState()
+    val preciseActive by Guard.accessibilityWanted.collectAsState()
+    val preciseBroken by Guard.preciseBroken.collectAsState()
+    val usageAccess by Guard.usageAccess.collectAsState()
+    val secureSettings by Guard.secureSettings.collectAsState()
     val listenerEnabled by Guard.listenerEnabled.collectAsState()
     val listenerConnected by Guard.listenerConnected.collectAsState()
     val running by Guard.serviceRunning.collectAsState()
@@ -88,6 +93,7 @@ fun SettingsScreen() {
     val notifGranted by Guard.notificationsGranted.collectAsState()
     val batteryOk by Guard.batteryOk.collectAsState()
     var guardEnabled by remember { mutableStateOf(Guard.enabled(context)) }
+    var showPrecise by remember { mutableStateOf(false) }
 
     fun toast(s: String) = Toast.makeText(context, s, Toast.LENGTH_SHORT).show()
     fun stamp(): String = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
@@ -186,12 +192,29 @@ fun SettingsScreen() {
         Spacer(Modifier.height(8.dp))
         Card(colors = CardDefaults.cardColors(containerColor = CardWhite)) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                StatusRow("无障碍读取支付页面（推荐，最稳定）", accEnabled, accConnected, "去开启") {
-                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("精准模式（微信 / 支付宝在前台时才临时开启无障碍，离开立即关闭）", fontSize = 14.sp, color = Graphite)
+                        Text(
+                            when {
+                                !preciseGranted -> "未授权 · 现在只靠通知和短信记账，微信前台付款可能漏记"
+                                preciseBroken -> "已授权但系统没放开无障碍，点此查看"
+                                preciseActive -> "运行中 · 无障碍临时开启中"
+                                else -> "已就绪 · 银行等 App 不受影响"
+                            },
+                            fontSize = 11.sp,
+                            color = when {
+                                !preciseGranted -> Muted
+                                preciseBroken -> Danger
+                                else -> Lcd
+                            }
+                        )
+                    }
+                    TextButton(onClick = { showPrecise = true }) { Text(if (preciseGranted) "详情" else "去授权") }
                 }
                 Text(
-                    "在「已安装的应用/服务」里找到「资金账本自动记账」并开启。" +
-                        "只读微信、支付宝的支付结果页，不读其他应用，不上传数据。",
+                    "常驻无障碍会被银行 App 当成录屏风险拒绝登录，所以改成用时才开。不授权也能用，" +
+                        "只是微信前台付款不弹通知时会漏记，可事后用下面的账单导入补。",
                     fontSize = 11.sp, color = Muted, lineHeight = 16.sp,
                     modifier = Modifier.padding(bottom = 6.dp)
                 )
@@ -249,7 +272,7 @@ fun SettingsScreen() {
                         "2. 设置 → 应用与权限 → 权限管理 → 自启动：允许「资金账本」\n" +
                         "3. 设置 → 电池 → 后台高耗电：允许「资金账本」\n" +
                         "4. 本 App 不在最近任务里显示卡片，划不到也就杀不掉；守护通知藏在通知栏静音区\n" +
-                        "5. 若系统仍把它清理掉，打开一次 App 即自动恢复；无障碍被关时首页会红字提示一键恢复",
+                        "5. 若系统仍把它清理掉，打开一次 App 即自动恢复；无障碍只在微信 / 支付宝前台时临时开启，不再常驻，银行 App 不会提示录屏",
                     fontSize = 12.sp, color = Muted, lineHeight = 18.sp
                 )
             }
@@ -375,8 +398,66 @@ fun SettingsScreen() {
         }
 
         Spacer(Modifier.height(24.dp))
-        Text("资金账本 v0.5.2 · 数据仅存本机", fontSize = 11.sp, color = Muted)
+        Text("资金账本 v0.6.0 · 数据仅存本机", fontSize = 11.sp, color = Muted)
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (showPrecise) {
+        val adb = "adb shell pm grant com.yangtang.moneyledger android.permission.WRITE_SECURE_SETTINGS"
+        val clipboard = LocalClipboardManager.current
+        AlertDialog(
+            onDismissRequest = { showPrecise = false },
+            title = { Text("精准模式授权") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "两项都完成后，App 只在微信 / 支付宝处于前台时临时开启无障碍，一离开立刻关闭，银行 App 不再提示录屏。",
+                        fontSize = 13.sp, color = Muted, lineHeight = 18.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("1. 使用情况访问", fontSize = 14.sp, color = Graphite)
+                            Text("只用来判断当前前台应用是不是微信 / 支付宝", fontSize = 11.sp, color = Muted)
+                        }
+                        if (usageAccess) Text("已允许", fontSize = 12.sp, color = Lcd)
+                        else TextButton(onClick = {
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                            } catch (_: Exception) {
+                                toast("请在系统设置里搜索「使用情况访问」并允许资金账本")
+                            }
+                        }) { Text("去开启") }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("2. 修改系统设置", fontSize = 14.sp, color = Graphite)
+                            Text("用来按需开关自己的无障碍，只能电脑授权一次", fontSize = 11.sp, color = Muted)
+                        }
+                        Text(if (secureSettings) "已授权" else "未授权", fontSize = 12.sp, color = if (secureSettings) Lcd else Danger)
+                    }
+                    if (!secureSettings) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "手机：设置 → 关于手机 → 连点「软件版本号」打开开发者选项 → 打开「USB 调试」，" +
+                                "用数据线连电脑，手机上允许这台电脑调试。电脑装好 adb 后在命令行执行：",
+                            fontSize = 12.sp, color = Muted, lineHeight = 17.sp
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(adb, fontSize = 11.sp, color = Graphite, fontFamily = FontFamily.Monospace, lineHeight = 15.sp)
+                        Row {
+                            TextButton(onClick = { clipboard.setText(AnnotatedString(adb)); toast("命令已复制") }) { Text("复制命令") }
+                            TextButton(onClick = {
+                                Guard.refresh(context)
+                                toast(if (Guard.preciseAvailable(context)) "授权成功，精准模式已启用" else "还没检测到授权，执行完命令再点一次")
+                            }) { Text("我已执行，重新检测") }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPrecise = false }) { Text("关闭") } }
+        )
     }
 
     ruleCat?.let { c -> CategoryRuleDialog(c) { ruleCat = null } }

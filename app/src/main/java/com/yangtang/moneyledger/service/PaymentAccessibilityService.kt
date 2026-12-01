@@ -2,6 +2,7 @@ package com.yangtang.moneyledger.service
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
@@ -16,6 +17,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
+/**
+ * 读微信 / 支付宝支付结果页。无障碍不再常驻：由 GuardService 在微信、支付宝进入前台时临时开启、离开即关闭，
+ * 否则银行 App 会把它当成录屏风险拒绝登录。
+ */
 class PaymentAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -26,11 +31,15 @@ class PaymentAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        if (!Guard.enabled(this) || !Guard.preciseAvailable(this)) {
+            DiagLog.append(this, "无障碍不是精准模式开的，自动关闭，避免银行 App 当成录屏拒绝登录")
+            if (Build.VERSION.SDK_INT >= 33) disableSelf()
+            return
+        }
         Guard.accessibilityConnected.value = true
-        App.prefs.edit().putBoolean(Guard.PREF_ACCESS_EVER, true).apply()
-        DiagLog.append(this, "无障碍服务已连接")
         handler.removeCallbacks(guardCheck)
         handler.postDelayed(guardCheck, 60_000L)
+        handler.postDelayed(scanTask, 700)
     }
 
     private val guardCheck = object : Runnable {
@@ -53,7 +62,6 @@ class PaymentAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         Guard.accessibilityConnected.value = false
-        DiagLog.append(this, "无障碍服务已断开")
         return super.onUnbind(intent)
     }
 
