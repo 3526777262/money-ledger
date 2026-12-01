@@ -28,6 +28,17 @@ class PaymentAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         Guard.accessibilityConnected.value = true
         DiagLog.append(this, "无障碍服务已连接")
+        handler.removeCallbacks(guardCheck)
+        handler.postDelayed(guardCheck, 60_000L)
+    }
+
+    private val guardCheck = object : Runnable {
+        override fun run() {
+            if (Guard.enabled(this@PaymentAccessibilityService) && !Guard.serviceRunning.value) {
+                GuardService.start(this@PaymentAccessibilityService)
+            }
+            handler.postDelayed(this, GUARD_CHECK_MS)
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -47,6 +58,7 @@ class PaymentAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(scanTask)
+        handler.removeCallbacks(guardCheck)
         scope.cancel()
         super.onDestroy()
     }
@@ -139,5 +151,6 @@ class PaymentAccessibilityService : AccessibilityService() {
         const val WECHAT = "com.tencent.mm"
         const val ALIPAY = "com.eg.android.AlipayGphone"
         private const val MAX_NODES = 1500
+        private const val GUARD_CHECK_MS = 15 * 60_000L
     }
 }

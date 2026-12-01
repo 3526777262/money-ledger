@@ -1,5 +1,7 @@
 package com.yangtang.moneyledger.ui
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -25,12 +28,24 @@ import com.yangtang.moneyledger.service.Guard
 
 @Composable
 fun GuardStatusCard(onClick: () -> Unit) {
+    val context = LocalContext.current
     val accEnabled by Guard.accessibilityEnabled.collectAsState()
     val accConnected by Guard.accessibilityConnected.collectAsState()
     val listenerEnabled by Guard.listenerEnabled.collectAsState()
     val listenerConnected by Guard.listenerConnected.collectAsState()
     val running by Guard.serviceRunning.collectAsState()
     val sms by Guard.smsGranted.collectAsState()
+
+    val accOff = !accEnabled
+    val open: () -> Unit = {
+        if (accOff) {
+            try {
+                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (_: Exception) {
+                onClick()
+            }
+        } else onClick()
+    }
 
     val problems = listOfNotNull(
         if (!accEnabled) "无障碍读取未开启" else null,
@@ -41,7 +56,7 @@ fun GuardStatusCard(onClick: () -> Unit) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .clickable(onClick = open),
         colors = CardDefaults.cardColors(containerColor = CardWhite)
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -50,13 +65,20 @@ fun GuardStatusCard(onClick: () -> Unit) {
                     Text("自动记账", fontSize = 12.sp, color = Muted)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        if (problems.isEmpty()) "已就绪，支付后自动记录" else problems.joinToString("，"),
+                        when {
+                            accOff -> "无障碍读取已被系统关闭，点此恢复"
+                            problems.isEmpty() -> "已就绪，支付后自动记录"
+                            else -> problems.joinToString("，")
+                        },
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp,
                         color = if (problems.isEmpty()) Graphite else Danger
                     )
                 }
-                Text(if (problems.isEmpty()) "查看" else "去处理", color = Lcd, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (accOff) "去恢复" else if (problems.isEmpty()) "查看" else "去处理",
+                    color = if (accOff) Danger else Lcd, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                )
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {

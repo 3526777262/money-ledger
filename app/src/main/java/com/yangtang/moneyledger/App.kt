@@ -6,6 +6,8 @@ import androidx.room.Room
 import com.yangtang.moneyledger.data.AppDatabase
 import com.yangtang.moneyledger.data.Rates
 import com.yangtang.moneyledger.data.Repo
+import com.yangtang.moneyledger.service.Guard
+import com.yangtang.moneyledger.service.GuardService
 import com.yangtang.moneyledger.service.Notify
 import kotlinx.coroutines.launch
 
@@ -26,6 +28,7 @@ class App : Application() {
         repo = Repo(db, prefs)
         Rates.loadCache(prefs)
         Notify.ensureChannels(this)
+        if (Guard.enabled(this)) GuardService.start(this)
         repo.scope.launch {
             repo.seed()
             Rates.refresh(prefs)

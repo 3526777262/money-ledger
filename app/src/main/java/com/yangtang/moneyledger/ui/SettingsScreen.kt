@@ -224,7 +224,7 @@ fun SettingsScreen() {
                     Column(Modifier.weight(1f)) {
                         Text("后台守护服务", fontSize = 14.sp, color = Graphite)
                         Text(
-                            if (running) "运行中 · 常驻一条通知，减少被系统清理" else "未运行 · 开启后自动拉起",
+                            if (running) "运行中 · 通知藏在通知栏静音区，减少被系统清理" else "未运行 · 开启后自动拉起",
                             fontSize = 11.sp, color = if (running) Lcd else Muted
                         )
                     }
@@ -248,7 +248,8 @@ fun SettingsScreen() {
                     "1. i管家 → 实用工具 → 支付保险箱：关闭微信、支付宝的支付保险箱，否则支付页面会被隔离，无障碍读不到\n" +
                         "2. 设置 → 应用与权限 → 权限管理 → 自启动：允许「资金账本」\n" +
                         "3. 设置 → 电池 → 后台高耗电：允许「资金账本」\n" +
-                        "4. 最近任务界面下拉本 App 卡片，加锁防清理",
+                        "4. 本 App 不在最近任务里显示卡片，划不到也就杀不掉；守护通知藏在通知栏静音区\n" +
+                        "5. 若系统仍把它清理掉，打开一次 App 即自动恢复；无障碍被关时首页会红字提示一键恢复",
                     fontSize = 12.sp, color = Muted, lineHeight = 18.sp
                 )
             }
@@ -374,7 +375,7 @@ fun SettingsScreen() {
         }
 
         Spacer(Modifier.height(24.dp))
-        Text("资金账本 v0.5.0 · 数据仅存本机", fontSize = 11.sp, color = Muted)
+        Text("资金账本 v0.5.1 · 数据仅存本机", fontSize = 11.sp, color = Muted)
         Spacer(Modifier.height(24.dp))
     }
 

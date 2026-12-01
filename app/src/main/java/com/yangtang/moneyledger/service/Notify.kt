@@ -15,7 +15,8 @@ import com.yangtang.moneyledger.ui.fmtMoney
 import com.yangtang.moneyledger.ui.typeName
 
 object Notify {
-    const val CH_GUARD = "guard"
+    const val CH_GUARD = "guard_quiet"
+    const val CH_GUARD_OLD = "guard"
     const val CH_CAPTURE = "capture"
     const val CH_ALERT = "alert"
     const val ID_GUARD = 1
@@ -23,9 +24,12 @@ object Notify {
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        nm.deleteNotificationChannel(CH_GUARD_OLD)
         nm.createNotificationChannel(
-            NotificationChannel(CH_GUARD, "后台守护", NotificationManager.IMPORTANCE_LOW).apply {
+            NotificationChannel(CH_GUARD, "后台守护", NotificationManager.IMPORTANCE_MIN).apply {
                 setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
             }
         )
         nm.createNotificationChannel(
@@ -43,6 +47,7 @@ object Notify {
             .setContentText("微信 / 支付宝 / 短信自动记账已就绪，点此查看状态")
             .setOngoing(true)
             .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openApp(context, "settings"))
             .build()
