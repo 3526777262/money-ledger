@@ -40,6 +40,7 @@ import com.yangtang.moneyledger.data.Account
 import com.yangtang.moneyledger.data.BANKS
 import com.yangtang.moneyledger.data.COIN_SYMBOLS
 import com.yangtang.moneyledger.data.FIAT_CURRENCIES
+import com.yangtang.moneyledger.data.Rates
 import com.yangtang.moneyledger.data.currencySymbol
 import kotlinx.coroutines.launch
 
