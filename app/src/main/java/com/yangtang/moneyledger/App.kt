@@ -1,6 +1,7 @@
 package com.yangtang.moneyledger
 
 import android.app.Application
+import android.content.Context
 import android.content.SharedPreferences
 import androidx.room.Room
 import com.yangtang.moneyledger.data.AppDatabase
@@ -15,6 +16,7 @@ import kotlinx.coroutines.launch
 class App : Application() {
 
     companion object {
+        lateinit var ctx: Context
         lateinit var db: AppDatabase
         lateinit var repo: Repo
         lateinit var prefs: SharedPreferences
@@ -22,6 +24,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        ctx = this
         prefs = getSharedPreferences("money-ledger", MODE_PRIVATE)
         db = Room.databaseBuilder(this, AppDatabase::class.java, "ledger.db")
             .addMigrations(AppDatabase.MIGRATION_1_2)

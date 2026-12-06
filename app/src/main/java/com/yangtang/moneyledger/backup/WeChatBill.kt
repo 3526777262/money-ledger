@@ -7,7 +7,7 @@ import com.yangtang.moneyledger.data.Routing
 import com.yangtang.moneyledger.data.Txn
 import net.lingala.zip4j.ZipFile
 import net.lingala.zip4j.exception.ZipException
-import java.io.ByteArrayInputStream
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -68,15 +68,18 @@ object WeChatBill {
         decode(if (isZip(bytes)) unzip(bytes, password) else bytes)
 
     private fun unzip(bytes: ByteArray, password: String?): ByteArray {
+        val tmp = File.createTempFile("bill", ".zip", App.ctx.cacheDir)
         try {
-            val zip = if (password.isNullOrEmpty()) ZipFile(ByteArrayInputStream(bytes))
-            else ZipFile(ByteArrayInputStream(bytes), password.toCharArray())
+            tmp.writeBytes(bytes)
+            val zip = if (password.isNullOrEmpty()) ZipFile(tmp) else ZipFile(tmp, password.toCharArray())
             val header = zip.fileHeaders.firstOrNull { !it.isDirectory && it.fileName.endsWith(".csv", ignoreCase = true) }
                 ?: zip.fileHeaders.firstOrNull { !it.isDirectory }
                 ?: throw NotWeChatBill("压缩包里没有找到账单文件")
             return zip.getInputStream(header).use { it.readBytes() }
         } catch (_: ZipException) {
             throw BadPassword()
+        } finally {
+            tmp.delete()
         }
     }
 
