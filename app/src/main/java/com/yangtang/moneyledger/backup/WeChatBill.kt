@@ -5,6 +5,9 @@ import com.yangtang.moneyledger.App
 import com.yangtang.moneyledger.data.AppDatabase
 import com.yangtang.moneyledger.data.Routing
 import com.yangtang.moneyledger.data.Txn
+import net.lingala.zip4j.ZipFile
+import net.lingala.zip4j.exception.ZipException
+import java.io.ByteArrayInputStream
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -12,6 +15,8 @@ import java.util.Locale
 object WeChatBill {
 
     class NotWeChatBill(message: String) : Exception(message)
+
+    class BadPassword : Exception("需要解压密码")
 
     enum class Verdict { INSERT, DUP_EXACT, DUP_SIMILAR, NO_ACCOUNT, SKIP }
 
@@ -45,6 +50,35 @@ object WeChatBill {
     }
 
     private val SKIP_STATUS = listOf("已关闭", "支付失败", "已全额退款", "已退款", "待支付", "待付款", "处理中", "提现中", "未支付", "未收钱", "已驳回")
+
+    fun savedPassword(): String = App.prefs.getString("bill_zip_password", "") ?: ""
+
+    fun savePassword(pw: String) {
+        App.prefs.edit()
+            .putString("bill_zip_password", pw)
+            .putLong("bill_zip_password_at", System.currentTimeMillis())
+            .apply()
+    }
+
+    fun isZip(bytes: ByteArray): Boolean =
+        bytes.size >= 2 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()
+
+    /** 邮箱发来的账单是加密 zip，直接解开取里面的 CSV，不需要用户手动解压。 */
+    fun extractCsv(bytes: ByteArray, password: String?): String =
+        decode(if (isZip(bytes)) unzip(bytes, password) else bytes)
+
+    private fun unzip(bytes: ByteArray, password: String?): ByteArray {
+        try {
+            val zip = if (password.isNullOrEmpty()) ZipFile(ByteArrayInputStream(bytes))
+            else ZipFile(ByteArrayInputStream(bytes), password.toCharArray())
+            val header = zip.fileHeaders.firstOrNull { !it.isDirectory && it.fileName.endsWith(".csv", ignoreCase = true) }
+                ?: zip.fileHeaders.firstOrNull { !it.isDirectory }
+                ?: throw NotWeChatBill("压缩包里没有找到账单文件")
+            return zip.getInputStream(header).use { it.readBytes() }
+        } catch (_: ZipException) {
+            throw BadPassword()
+        }
+    }
 
     fun decode(bytes: ByteArray): String {
         val bom = if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) 3 else 0

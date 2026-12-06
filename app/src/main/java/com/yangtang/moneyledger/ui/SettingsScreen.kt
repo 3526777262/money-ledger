@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yangtang.moneyledger.App
 import com.yangtang.moneyledger.backup.Backup
-import com.yangtang.moneyledger.backup.WeChatBill
 import com.yangtang.moneyledger.data.Category
 import com.yangtang.moneyledger.data.DefaultRules
 import com.yangtang.moneyledger.data.Rates
@@ -93,7 +92,7 @@ fun SettingsScreen() {
     fun toast(s: String) = Toast.makeText(context, s, Toast.LENGTH_SHORT).show()
     fun stamp(): String = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
 
-    var billPlan by remember { mutableStateOf<WeChatBill.Plan?>(null) }
+    var billBytes by remember { mutableStateOf<ByteArray?>(null) }
     var confirmImport by remember { mutableStateOf(false) }
     var newCat by remember { mutableStateOf("") }
     var editingCat by remember { mutableStateOf<Category?>(null) }
@@ -153,12 +152,10 @@ fun SettingsScreen() {
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             try {
-                val plan = withContext(Dispatchers.IO) {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                billBytes = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                         ?: throw IllegalStateException("无法读取文件")
-                    WeChatBill.plan(App.db, WeChatBill.rows(WeChatBill.decode(bytes)))
                 }
-                billPlan = plan
             } catch (e: Exception) {
                 toast("账单读取失败：${e.message}")
             }
@@ -312,15 +309,15 @@ fun SettingsScreen() {
         Card(colors = CardDefaults.cardColors(containerColor = CardWhite)) {
             Column(Modifier.padding(16.dp)) {
                 Text(
-                    "平时补漏用上面的截图识别更省事；这里适合一次性补很久以前的账。\n" +
-                        "微信 → 我 → 服务 → 钱包 → 账单 → 右上角「常见问题」→ 下载账单 → 用于个人对账。" +
-                        "邮箱收到压缩包后解压出 CSV，传到手机再在这里选择。\n" +
-                        "已记过的按单号和时间金额自动去重，不会重复；只补流水，不改动余额。",
+                    "不用电脑、不用手动解压：微信把账单发到你邮箱后，在手机上点附件 →「用其他应用打开」→ 选「资金账本」；" +
+                        "或下载附件后在这里直接选 zip。解压密码会从微信通知自动带出，没带出就手填一次。\n" +
+                        "导出路径：微信 → 我 → 服务 → 钱包 → 账单 → 右上角「常见问题」→ 下载账单 → 用于个人对账。\n" +
+                        "已记过的按单号和时间金额自动去重；只补流水，不改动余额。平时补漏用上面的截图识别更省事，这里适合一次性补旧账。",
                     fontSize = 12.sp, color = Muted, lineHeight = 18.sp
                 )
                 TextButton(onClick = {
-                    billLauncher.launch(arrayOf("text/*", "text/csv", "application/csv", "application/vnd.ms-excel", "*/*"))
-                }) { Text("选择账单 CSV 文件") }
+                    billLauncher.launch(arrayOf("text/*", "application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*"))
+                }) { Text("选择账单文件（CSV 或 ZIP）") }
             }
         }
 
@@ -413,7 +410,7 @@ fun SettingsScreen() {
         }
 
         Spacer(Modifier.height(24.dp))
-        Text("资金账本 v0.7.0 · 数据仅存本机", fontSize = 11.sp, color = Muted)
+        Text("资金账本 v0.7.1 · 数据仅存本机", fontSize = 11.sp, color = Muted)
         Spacer(Modifier.height(24.dp))
     }
 
@@ -430,70 +427,7 @@ fun SettingsScreen() {
         }, { picker = null })
     }
 
-    billPlan?.let { plan ->
-        AlertDialog(
-            onDismissRequest = { billPlan = null },
-            title = { Text("导入微信账单") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (plan.inserts.isEmpty()) {
-                        Text("没有需要导入的新记录，账单里的交易都已经记过了。", fontSize = 13.sp, color = Graphite)
-                    } else {
-                        val range = if (plan.from > 0L) "${fmtDay(plan.from)} 至 ${fmtDay(plan.to)}" else ""
-                        Text(range, fontSize = 12.sp, color = Muted)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "将导入 ${plan.inserts.size} 笔：支出 ¥${fmtMoney(plan.expense)}，收入 ¥${fmtMoney(plan.income)}，转账 ${plan.transfers} 笔",
-                            fontWeight = FontWeight.SemiBold, color = Graphite, fontSize = 14.sp
-                        )
-                        Text("只补流水，不改动账户余额", fontSize = 12.sp, color = Muted)
-                        Spacer(Modifier.height(8.dp))
-                        plan.inserts.take(5).forEach {
-                            Text(
-                                "${fmtDay(it.time)} ${typeName(it.type)} ¥${fmtMoney(it.amount)} ${it.merchant.ifBlank { it.payMethod }}",
-                                fontSize = 12.sp, color = Graphite, lineHeight = 17.sp
-                            )
-                        }
-                        if (plan.inserts.size > 5) Text("…共 ${plan.inserts.size} 笔", fontSize = 12.sp, color = Muted)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "跳过：已记过 ${plan.dupExact} 笔 · 相似记录已存在 ${plan.dupSimilar} 笔 · 状态不计 ${plan.skipped} 笔",
-                        fontSize = 12.sp, color = Muted
-                    )
-                    if (plan.noAccount.isNotEmpty()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text("有 ${plan.noAccount.size} 笔找不到对应账户，未导入：", color = Danger, fontSize = 13.sp)
-                        plan.noAccount.groupingBy { it.reason }.eachCount()
-                            .entries.sortedByDescending { it.value }.take(5)
-                            .forEach { (r, n) -> Text("· $r（$n 笔）", fontSize = 12.sp, color = Danger) }
-                        Text(
-                            "到「账户」页添加对应银行卡并填写卡号后四位后，再导入一次即可只补这几笔。",
-                            fontSize = 12.sp, color = Muted
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = plan.inserts.isNotEmpty(),
-                    onClick = {
-                        scope.launch {
-                            val n = plan.inserts.size
-                            withContext(Dispatchers.IO) { WeChatBill.commit(App.db, plan) }
-                            DiagLog.append(
-                                context,
-                                "微信账单导入 $n 笔（跳过 已记${plan.dupExact} 相似${plan.dupSimilar} 无账户${plan.noAccount.size} 状态${plan.skipped}）"
-                            )
-                            toast("已导入 $n 笔")
-                            billPlan = null
-                        }
-                    }
-                ) { Text("导入", color = Lcd) }
-            },
-            dismissButton = { TextButton(onClick = { billPlan = null }) { Text("取消") } }
-        )
-    }
+    billBytes?.let { bytes -> BillImportOverlay(bytes) { billBytes = null } }
 
     if (showDiag) {
         AlertDialog(

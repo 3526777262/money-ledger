@@ -4,6 +4,7 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.yangtang.moneyledger.App
+import com.yangtang.moneyledger.backup.WeChatBill
 import com.yangtang.moneyledger.data.PKG_ALIPAY
 import com.yangtang.moneyledger.data.PKG_WECHAT
 import com.yangtang.moneyledger.data.Routing
@@ -39,6 +40,13 @@ class PaymentNotificationListener : NotificationListenerService() {
         val tag = if (pkg == PKG_WECHAT) "微信" else "支付宝"
         DiagLog.append(this, "[$tag] 标题=$title 内容=$text")
         if (text.isBlank() && title.isBlank()) return
+
+        if (pkg == PKG_WECHAT) {
+            Regex("""解压密码[^\d]{0,8}(\d{4,8})""").find("$title $text")?.let {
+                WeChatBill.savePassword(it.groupValues[1])
+                DiagLog.append(this, "[微信] 已捕获账单解压密码，导入时自动填入")
+            }
+        }
 
         val parsed = if (pkg == PKG_WECHAT) {
             NotificationParser.parseWechat(title, text)
