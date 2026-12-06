@@ -40,6 +40,8 @@ object Backup {
                 put("time", t.time); put("source", t.source); put("raw", t.raw)
                 put("toAccountId", t.toAccountId ?: JSONObject.NULL)
                 put("needsReview", t.needsReview)
+                put("currency", t.currency)
+                put("toAmount", t.toAmount ?: JSONObject.NULL)
             })
         }
         root.put("txns", txns)
@@ -108,7 +110,9 @@ object Backup {
                     note = o.optString("note", ""), time = o.getLong("time"),
                     source = o.optString("source", "IMPORT"), raw = o.optString("raw", ""),
                     toAccountId = if (o.isNull("toAccountId")) null else o.optLong("toAccountId"),
-                    needsReview = o.optBoolean("needsReview", false)
+                    needsReview = o.optBoolean("needsReview", false),
+                    currency = o.optString("currency", "CNY"),
+                    toAmount = if (o.isNull("toAmount")) null else o.optDouble("toAmount")
                 )
             )
         }
@@ -151,7 +155,7 @@ object Backup {
                 fmt.format(Date(t.time)),
                 typeNames[t.type] ?: t.type,
                 acc?.name ?: "",
-                acc?.currency ?: "CNY",
+                t.currency,
                 String.format(Locale.US, "%.2f", t.amount),
                 t.merchant,
                 t.categoryId?.let { cats[it]?.name } ?: "",

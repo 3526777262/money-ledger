@@ -64,8 +64,8 @@ fun HomeScreen(
 
     val total = accounts.sumOf { Rates.cnyValue(it) ?: 0.0 }
     val missing = accounts.count { Rates.cnyValue(it) == null }
-    val monthExpense = monthTxns.filter { it.type == "EXPENSE" }.sumOf { it.amount }
-    val todayExpense = monthTxns.filter { it.type == "EXPENSE" && it.time >= todayStart }.sumOf { it.amount }
+    val monthExpense = monthTxns.filter { it.type == "EXPENSE" }.sumOf { Rates.cnyOf(it.amount, it.currency) ?: 0.0 }
+    val todayExpense = monthTxns.filter { it.type == "EXPENSE" && it.time >= todayStart }.sumOf { Rates.cnyOf(it.amount, it.currency) ?: 0.0 }
     val accMap = accounts.associateBy { it.id }
     val catMap = categories.associateBy { it.id }
 

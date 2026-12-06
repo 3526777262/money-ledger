@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yangtang.moneyledger.App
+import com.yangtang.moneyledger.data.Rates
 import java.util.Locale
 
 @Composable
@@ -55,9 +56,11 @@ fun StatsScreen() {
         .collectAsState(initial = emptyList())
     val categories by repo.categories.collectAsState(initial = emptyList())
     val catMap = categories.associateBy { it.id }
+    Rates.fx.collectAsState()
+    Rates.coin.collectAsState()
 
     val expenses = txns.filter { it.type == "EXPENSE" && it.time >= start }
-    val total = expenses.sumOf { it.amount }
+    val total = expenses.sumOf { Rates.cnyOf(it.amount, it.currency) ?: 0.0 }
 
     data class Slice(val name: String, val amount: Double, val color: Color)
 
@@ -66,7 +69,7 @@ fun StatsScreen() {
             val cat = catId?.let { catMap[it] }
             Slice(
                 cat?.name ?: "未分类",
-                list.sumOf { it.amount },
+                list.sumOf { Rates.cnyOf(it.amount, it.currency) ?: 0.0 },
                 cat?.let { categoryColor(categories, it.id) } ?: UncategorizedColor
             )
         }
@@ -75,14 +78,15 @@ fun StatsScreen() {
     data class Rank(val merchant: String, val amount: Double, val count: Int)
 
     val ranking = expenses.groupBy { it.merchant.ifBlank { "未知商家" } }
-        .map { (m, list) -> Rank(m, list.sumOf { it.amount }, list.size) }
+        .map { (m, list) -> Rank(m, list.sumOf { Rates.cnyOf(it.amount, it.currency) ?: 0.0 }, list.size) }
         .sortedByDescending { it.amount }
         .take(10)
     val maxRank = ranking.firstOrNull()?.amount ?: 1.0
 
     val monthly = months.map { ms ->
         val next = nextMonthStart(ms)
-        ms to txns.filter { it.type == "EXPENSE" && it.time >= ms && it.time < next }.sumOf { it.amount }
+        ms to txns.filter { it.type == "EXPENSE" && it.time >= ms && it.time < next }
+            .sumOf { Rates.cnyOf(it.amount, it.currency) ?: 0.0 }
     }
 
     Column(
@@ -92,6 +96,10 @@ fun StatsScreen() {
             listOf("week" to "本周", "month" to "本月", "year" to "本年").forEach { (k, label) ->
                 FilterChip(selected = period == k, onClick = { period = k }, label = { Text(label) })
             }
+        }
+        if (txns.any { it.currency != "CNY" }) {
+            Spacer(Modifier.height(6.dp))
+            Text("外币 / 虚拟币按当前汇率折算人民币", fontSize = 11.sp, color = Muted)
         }
         Spacer(Modifier.height(12.dp))
 

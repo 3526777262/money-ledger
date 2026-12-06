@@ -228,7 +228,8 @@ object WeChatBill {
                 continue
             }
             val window = if (type == "TRANSFER") 5 * 60_000L else 3 * 60_000L
-            val similar = db.txnDao().findSimilar(type, amount, time - window, time + window).firstOrNull()
+            val similar = db.txnDao().findSimilar(type, amount, time - window, time + window)
+                .firstOrNull { it.currency == "CNY" }
             if (similar != null) {
                 items.add(built.copy(verdict = Verdict.DUP_SIMILAR, old = similar))
                 continue

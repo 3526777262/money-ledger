@@ -7,7 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [Account::class, Txn::class, Category::class, MerchantRule::class, KeywordRule::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -25,6 +25,14 @@ abstract class AppDatabase : RoomDatabase() {
                     "CREATE TABLE IF NOT EXISTS `keyword_rules` (" +
                         "`keyword` TEXT NOT NULL, `categoryId` INTEGER NOT NULL, PRIMARY KEY(`keyword`))"
                 )
+            }
+        }
+
+        /** v2 → v3：流水支持外币 / 虚拟币。老流水全部视为人民币。 */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE txns ADD COLUMN currency TEXT NOT NULL DEFAULT 'CNY'")
+                db.execSQL("ALTER TABLE txns ADD COLUMN toAmount REAL")
             }
         }
     }

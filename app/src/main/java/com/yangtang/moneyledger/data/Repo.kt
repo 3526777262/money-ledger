@@ -46,15 +46,18 @@ class Repo(private val db: AppDatabase, private val prefs: SharedPreferences) {
 
         if (t.source != "MANUAL") {
             val similar = db.txnDao().findSimilar(t.type, t.amount, t.time - similarWindow, t.time + similarWindow)
+                .filter { it.currency == t.currency }
             if (similar.firstOrNull()?.let { reconcile(t, it) } == true) return null
 
             if (t.type == "INCOME" || t.type == "EXPENSE") {
                 val tr = db.txnDao().findSimilar("TRANSFER", t.amount, t.time - transferWindow, t.time + transferWindow)
+                    .filter { it.currency == t.currency }
                 if (tr.firstOrNull()?.let { linkIntoTransfer(t, it) } == true) return null
             }
             if (t.type == "TRANSFER") {
-                val near = db.txnDao().findSimilar("EXPENSE", t.amount, t.time - transferWindow, t.time + transferWindow) +
-                    db.txnDao().findSimilar("INCOME", t.amount, t.time - transferWindow, t.time + transferWindow)
+                val near = (db.txnDao().findSimilar("EXPENSE", t.amount, t.time - transferWindow, t.time + transferWindow) +
+                    db.txnDao().findSimilar("INCOME", t.amount, t.time - transferWindow, t.time + transferWindow))
+                    .filter { it.currency == t.currency }
                 if (near.firstOrNull()?.let { absorbIntoTransfer(t, it) } == true) return null
             }
         }
@@ -85,7 +88,7 @@ class Repo(private val db: AppDatabase, private val prefs: SharedPreferences) {
         }
         if (old.type == "TRANSFER" && old.toAccountId == null && n.toAccountId != null) {
             updated = updated.copy(toAccountId = n.toAccountId, needsReview = false)
-            credit(n.toAccountId, n.amount)
+            credit(n.toAccountId, n.amount, n.currency)
         }
         if (updated != old) db.txnDao().update(updated)
         return true
@@ -95,7 +98,7 @@ class Repo(private val db: AppDatabase, private val prefs: SharedPreferences) {
     private suspend fun linkIntoTransfer(n: Txn, tr: Txn): Boolean {
         if (n.type == "INCOME" && tr.toAccountId == null) {
             db.txnDao().update(tr.copy(toAccountId = n.accountId, needsReview = false))
-            credit(n.accountId, n.amount)
+            credit(n.accountId, n.amount, n.currency)
             return true
         }
         if (n.type == "INCOME" && tr.toAccountId == n.accountId) return true
@@ -114,22 +117,23 @@ class Repo(private val db: AppDatabase, private val prefs: SharedPreferences) {
                     needsReview = to == null
                 )
             )
-            if (to != null) credit(to, n.amount)
+            if (to != null) credit(to, n.amount, n.currency)
             return true
         }
         if (old.type == "INCOME" && old.accountId == n.toAccountId) {
             db.txnDao().update(
                 old.copy(type = "TRANSFER", accountId = n.accountId, toAccountId = old.accountId, needsReview = false)
             )
-            credit(n.accountId, -n.amount)
+            credit(n.accountId, -n.amount, n.currency)
             return true
         }
         return false
     }
 
-    private suspend fun credit(accountId: Long, delta: Double) {
+    private suspend fun credit(accountId: Long, delta: Double, currency: String = "CNY") {
         val acc = db.accountDao().byId(accountId) ?: return
-        db.accountDao().update(acc.copy(balance = acc.balance + delta))
+        val inAcc = Rates.convert(delta, currency, acc.currency) ?: return
+        db.accountDao().update(acc.copy(balance = acc.balance + inAcc))
     }
 
     /** 分类优先级：用户自定义关键词 > 用户改过的商家 > 内置关键词；都不中则 null（「其他」只给用户明确选择）。 */
@@ -242,10 +246,16 @@ class Repo(private val db: AppDatabase, private val prefs: SharedPreferences) {
             "TRANSFER" -> -t.amount
             else -> 0.0
         }
-        db.accountDao().update(acc.copy(balance = acc.balance + sign * delta))
+        // 流水币种与账户币种不同时按当前汇率折算；缺价则不动余额，避免错记
+        Rates.convert(delta, t.currency, acc.currency)?.let {
+            db.accountDao().update(acc.copy(balance = acc.balance + sign * it))
+        }
         if (t.type == "TRANSFER" && t.toAccountId != null) {
             val to = db.accountDao().byId(t.toAccountId) ?: return
-            db.accountDao().update(to.copy(balance = to.balance + sign * t.amount))
+            val received = t.toAmount ?: Rates.convert(t.amount, t.currency, to.currency)
+            if (received != null) {
+                db.accountDao().update(to.copy(balance = to.balance + sign * received))
+            }
         }
     }
 

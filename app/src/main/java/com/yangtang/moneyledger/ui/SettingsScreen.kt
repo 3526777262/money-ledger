@@ -61,9 +61,11 @@ import com.yangtang.moneyledger.data.Rates
 import com.yangtang.moneyledger.service.DiagLog
 import com.yangtang.moneyledger.service.Guard
 import com.yangtang.moneyledger.service.ShotCapture
+import com.yangtang.moneyledger.service.Update
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -100,6 +102,12 @@ fun SettingsScreen() {
     var showDiag by remember { mutableStateOf(false) }
     var diagLines by remember { mutableStateOf<List<String>>(emptyList()) }
     var picker by remember { mutableStateOf<String?>(null) }
+
+    val updateInfo by Update.available.collectAsState()
+    val dlProgress by Update.progress.collectAsState()
+    var showUpdate by remember { mutableStateOf(false) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateFile by remember { mutableStateOf<File?>(null) }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -409,8 +417,41 @@ fun SettingsScreen() {
             }
         }
 
+        Spacer(Modifier.height(16.dp))
+        Text("应用更新", fontWeight = FontWeight.SemiBold, color = Graphite)
+        Spacer(Modifier.height(8.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = CardWhite)) {
+            Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("当前 v${Update.currentVersionName(context)}", fontSize = 13.sp, color = Graphite)
+                    Text(
+                        if (updateInfo != null) "发现新版本 v${updateInfo!!.name}，应用内直接更新，数据不丢"
+                        else "更新在应用内下载并覆盖安装，数据保持不变",
+                        fontSize = 11.sp, color = if (updateInfo != null) Lcd else Muted
+                    )
+                }
+                TextButton(
+                    enabled = !checkingUpdate,
+                    onClick = {
+                        if (updateInfo != null) showUpdate = true
+                        else scope.launch {
+                            checkingUpdate = true
+                            val info = Update.check(context, force = true)
+                            checkingUpdate = false
+                            if (info != null) showUpdate = true else toast("已是最新版本")
+                        }
+                    }
+                ) {
+                    Text(
+                        if (checkingUpdate) "检查中…" else if (updateInfo != null) "更新" else "检查更新",
+                        color = Lcd
+                    )
+                }
+            }
+        }
+
         Spacer(Modifier.height(24.dp))
-        Text("资金账本 v0.7.1 · 数据仅存本机", fontSize = 11.sp, color = Muted)
+        Text("资金账本 v0.8.0 · 数据仅存本机", fontSize = 11.sp, color = Muted)
         Spacer(Modifier.height(24.dp))
     }
 
@@ -428,6 +469,61 @@ fun SettingsScreen() {
     }
 
     billBytes?.let { bytes -> BillImportOverlay(bytes) { billBytes = null } }
+
+    if (showUpdate) {
+        val info = updateInfo
+        val downloading = dlProgress in 0..99
+        AlertDialog(
+            onDismissRequest = { if (!downloading) showUpdate = false },
+            title = { Text(if (info != null) "新版本 v${info.name}" else "应用更新") },
+            text = {
+                Column {
+                    when {
+                        downloading -> Text("下载中… $dlProgress%", fontSize = 13.sp, color = Graphite)
+                        updateFile != null -> Text(
+                            "下载完成。点「安装」覆盖安装，所有数据保持不变。\n首次安装需在系统设置里允许「安装未知应用」（仅一次，不是开发者选项）。",
+                            fontSize = 13.sp, color = Graphite, lineHeight = 19.sp
+                        )
+                        else -> Text(
+                            "从 GitHub 下载新版安装包（约 50MB），完成后覆盖安装，数据保持不变。\n首次安装需在系统设置里允许「安装未知应用」（仅一次，不是开发者选项）。",
+                            fontSize = 13.sp, color = Graphite, lineHeight = 19.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !downloading,
+                    onClick = {
+                        val f = updateFile
+                        if (f != null) {
+                            if (Update.canInstall(context)) {
+                                Update.install(context, f)
+                                showUpdate = false
+                            } else {
+                                toast("请先允许「安装未知应用」，返回后再点安装")
+                                Update.openInstallPermission(context)
+                            }
+                        } else if (info != null) {
+                            scope.launch {
+                                val file = Update.download(context, info)
+                                if (file != null) updateFile = file
+                                else toast("下载失败：${Update.error.value ?: "网络错误"}")
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        if (downloading) "下载中…" else if (updateFile != null) "安装" else "下载并安装",
+                        color = Lcd
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUpdate = false }, enabled = !downloading) { Text("取消") }
+            }
+        )
+    }
 
     if (showDiag) {
         AlertDialog(

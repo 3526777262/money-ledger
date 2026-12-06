@@ -15,7 +15,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.yangtang.moneyledger.data.Account
 import com.yangtang.moneyledger.data.BANKS
+import com.yangtang.moneyledger.data.COIN_SYMBOLS
 import com.yangtang.moneyledger.data.Txn
+import com.yangtang.moneyledger.data.currencySymbol
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -23,6 +25,24 @@ import java.util.Date
 import java.util.Locale
 
 fun fmtMoney(v: Double): String = DecimalFormat("#,##0.00").format(v)
+
+/** 按币种格式化金额：法币用符号，虚拟币保留 8 位小数并带代码。 */
+fun fmtAmount(amount: Double, currency: String): String {
+    val sym = currencySymbol(currency)
+    return when {
+        sym.isNotEmpty() -> "$sym${fmtMoney(amount)}"
+        currency in COIN_SYMBOLS -> "${DecimalFormat("#,##0.########").format(amount)} $currency"
+        else -> "${fmtMoney(amount)} $currency"
+    }
+}
+
+private val CURRENCY_LABELS = mapOf(
+    "CNY" to "CNY 人民币", "USD" to "USD 美元", "JPY" to "JPY 日元", "EUR" to "EUR 欧元",
+    "HKD" to "HKD 港币", "GBP" to "GBP 英镑", "AUD" to "AUD 澳元", "CAD" to "CAD 加元",
+    "SGD" to "SGD 新加坡元", "KRW" to "KRW 韩元"
+)
+
+fun currencyLabel(c: String): String = CURRENCY_LABELS[c] ?: c
 
 fun fmtTime(millis: Long): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))

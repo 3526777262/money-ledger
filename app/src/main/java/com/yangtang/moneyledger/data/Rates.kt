@@ -99,6 +99,21 @@ object Rates {
         return null
     }
 
+    fun rateToCny(currency: String): Double? = when {
+        currency == "CNY" -> 1.0
+        else -> _coin.value[currency] ?: _fx.value[currency]
+    }
+
+    fun cnyOf(amount: Double, currency: String): Double? = rateToCny(currency)?.let { amount * it }
+
+    /** 按当前汇率/币价折算；缺价返回 null。 */
+    fun convert(amount: Double, from: String, to: String): Double? {
+        if (from == to) return amount
+        val f = rateToCny(from) ?: return null
+        val t = rateToCny(to) ?: return null
+        return amount * f / t
+    }
+
     private fun httpGet(url: String): String? {
         return try {
             val conn = URL(url).openConnection() as HttpURLConnection

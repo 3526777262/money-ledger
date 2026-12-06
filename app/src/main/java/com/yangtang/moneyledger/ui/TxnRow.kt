@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,11 +21,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yangtang.moneyledger.data.Rates
 import com.yangtang.moneyledger.data.Txn
 
 fun txnAmountText(t: Txn): String {
     val sign = when (t.type) { "EXPENSE" -> "-"; "INCOME" -> "+"; else -> "" }
-    return "$sign¥${fmtMoney(t.amount)}"
+    return "$sign${fmtAmount(t.amount, t.currency)}"
 }
 
 fun txnAmountColor(t: Txn): Color = when (t.type) {
@@ -47,6 +49,8 @@ fun TxnRow(
     modifier: Modifier = Modifier
 ) {
     val pending = t.isPending()
+    Rates.fx.collectAsState()
+    Rates.coin.collectAsState()
     val subtitle = when (t.type) {
         "TRANSFER" -> listOfNotNull(
             "转账",
@@ -83,6 +87,13 @@ fun TxnRow(
             Text(subtitle, fontSize = 11.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
-        Text(txnAmountText(t), fontWeight = FontWeight.SemiBold, color = txnAmountColor(t), style = NumStyle)
+        Column(horizontalAlignment = Alignment.End) {
+            Text(txnAmountText(t), fontWeight = FontWeight.SemiBold, color = txnAmountColor(t), style = NumStyle)
+            if (t.currency != "CNY") {
+                Rates.cnyOf(t.amount, t.currency)?.let {
+                    Text("≈¥${fmtMoney(it)}", fontSize = 10.sp, color = Muted, style = NumStyle)
+                }
+            }
+        }
     }
 }

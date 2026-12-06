@@ -29,7 +29,10 @@ data class Txn(
     val source: String,
     val raw: String = "",
     val toAccountId: Long? = null,
-    val needsReview: Boolean = false
+    val needsReview: Boolean = false,
+    val currency: String = "CNY",
+    /** 跨币种转账时转入账户实际收到的金额（转入账户币种）；null 表示同额或按汇率折算。 */
+    val toAmount: Double? = null
 )
 
 @Entity(tableName = "categories")

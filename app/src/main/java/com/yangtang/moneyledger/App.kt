@@ -11,6 +11,7 @@ import com.yangtang.moneyledger.service.Guard
 import com.yangtang.moneyledger.service.GuardService
 import com.yangtang.moneyledger.service.Notify
 import com.yangtang.moneyledger.service.ShotCapture
+import com.yangtang.moneyledger.service.Update
 import kotlinx.coroutines.launch
 
 class App : Application() {
@@ -27,7 +28,7 @@ class App : Application() {
         ctx = this
         prefs = getSharedPreferences("money-ledger", MODE_PRIVATE)
         db = Room.databaseBuilder(this, AppDatabase::class.java, "ledger.db")
-            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
             .build()
         repo = Repo(db, prefs)
         Rates.loadCache(prefs)
@@ -37,6 +38,7 @@ class App : Application() {
         repo.scope.launch {
             repo.seed()
             Rates.refresh(prefs)
+            Update.check(this@App)
         }
     }
 }

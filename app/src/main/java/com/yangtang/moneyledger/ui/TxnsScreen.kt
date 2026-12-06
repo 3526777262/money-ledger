@@ -58,7 +58,11 @@ import androidx.compose.ui.unit.sp
 import com.yangtang.moneyledger.App
 import com.yangtang.moneyledger.data.Account
 import com.yangtang.moneyledger.data.Category
+import com.yangtang.moneyledger.data.COIN_SYMBOLS
+import com.yangtang.moneyledger.data.FIAT_CURRENCIES
+import com.yangtang.moneyledger.data.Rates
 import com.yangtang.moneyledger.data.Txn
+import com.yangtang.moneyledger.data.currencySymbol
 import kotlinx.coroutines.launch
 
 /** filterRequest：(筛选键, 时间戳)，首页「待补全」「查看全部」跳转时带入。 */
@@ -188,8 +192,10 @@ fun TxnsScreen(filterRequest: Pair<String, Long>? = null) {
 
 @Composable
 private fun DayHeader(day: String, list: List<Txn>) {
-    val expense = list.filter { it.type == "EXPENSE" }.sumOf { it.amount }
-    val income = list.filter { it.type == "INCOME" }.sumOf { it.amount }
+    Rates.fx.collectAsState()
+    Rates.coin.collectAsState()
+    val expense = list.filter { it.type == "EXPENSE" }.sumOf { Rates.cnyOf(it.amount, it.currency) ?: 0.0 }
+    val income = list.filter { it.type == "INCOME" }.sumOf { Rates.cnyOf(it.amount, it.currency) ?: 0.0 }
     Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(day, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
         if (expense > 0) Text("支出 ¥${fmtMoney(expense)}", fontSize = 11.sp, color = Graphite, style = NumStyle)
@@ -265,11 +271,14 @@ fun TxnEditDialog(existing: Txn, onDelete: (Txn) -> Unit, onDismiss: () -> Unit)
     var amount by remember { mutableStateOf(existing.amount.toString()) }
     var type by remember { mutableStateOf(existing.type) }
     var accountId by remember { mutableStateOf(existing.accountId) }
+    var currency by remember { mutableStateOf(existing.currency) }
     var merchant by remember { mutableStateOf(existing.merchant) }
     var categoryId by remember { mutableStateOf<Long?>(existing.categoryId) }
     var note by remember { mutableStateOf(existing.note) }
     var toAccountId by remember { mutableStateOf<Long?>(existing.toAccountId) }
     var picker by remember { mutableStateOf<String?>(null) }
+    Rates.fx.collectAsState()
+    Rates.coin.collectAsState()
 
     val suggestions = if (merchant.isNotBlank()) {
         merchants.filter { it.contains(merchant.trim()) && it != merchant.trim() }.take(4)
@@ -288,15 +297,33 @@ fun TxnEditDialog(existing: Txn, onDelete: (Txn) -> Unit, onDismiss: () -> Unit)
                 OutlinedTextField(
                     value = amount, onValueChange = { amount = it },
                     label = { Text("金额") },
+                    prefix = { Text(currencySymbol(currency).ifEmpty { "$currency " }, color = Muted) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true
                 )
-                TextButton(onClick = { picker = "account" }) {
-                    Text("账户：" + (accounts.find { it.id == accountId }?.name ?: "选择账户"))
+                if (currency != "CNY") {
+                    amount.toDoubleOrNull()?.let { amt ->
+                        Rates.cnyOf(amt, currency)?.let {
+                            Text("≈ ¥${fmtMoney(it)}（按当前汇率）", fontSize = 12.sp, color = Muted)
+                        }
+                    }
+                }
+                Row {
+                    TextButton(onClick = { picker = "account" }) {
+                        Text("账户：" + (accounts.find { it.id == accountId }?.name ?: "选择账户"))
+                    }
+                    TextButton(onClick = { picker = "currency" }) { Text("币种：$currency") }
                 }
                 if (type == "TRANSFER") {
                     TextButton(onClick = { picker = "to" }) {
                         Text("转入账户：" + (accounts.find { it.id == toAccountId }?.name ?: "未知（可后补）"))
+                    }
+                    val toAcc = accounts.find { it.id == toAccountId }
+                    val amt = amount.toDoubleOrNull()
+                    if (toAcc != null && amt != null && toAcc.currency != currency) {
+                        Rates.convert(amt, currency, toAcc.currency)?.let {
+                            Text("转入 ≈ ${fmtAmount(it, toAcc.currency)}（按当前汇率）", fontSize = 12.sp, color = Muted)
+                        }
                     }
                 }
                 OutlinedTextField(
@@ -326,13 +353,17 @@ fun TxnEditDialog(existing: Txn, onDelete: (Txn) -> Unit, onDismiss: () -> Unit)
                 val amt = amount.toDoubleOrNull() ?: return@TextButton
                 if (accountId == 0L) return@TextButton
                 scope.launch {
+                    val toAcc = if (type == "TRANSFER") accounts.find { it.id == toAccountId } else null
+                    val toAmount = if (toAcc != null && toAcc.currency != currency)
+                        Rates.convert(amt, currency, toAcc.currency) else null
                     repo.updateTxn(
                         existing.copy(
                             accountId = accountId, type = type, amount = amt,
                             merchant = merchant.trim(),
                             categoryId = if (type == "EXPENSE") categoryId else null,
                             note = note,
-                            toAccountId = if (type == "TRANSFER") toAccountId else null
+                            toAccountId = if (type == "TRANSFER") toAccountId else null,
+                            currency = currency, toAmount = toAmount
                         )
                     )
                     onDismiss()
@@ -349,5 +380,11 @@ fun TxnEditDialog(existing: Txn, onDelete: (Txn) -> Unit, onDismiss: () -> Unit)
         "to" -> PickerDialog("转入账户", listOf("未知（可后补）") + accounts.map { it.name }, { i ->
             toAccountId = if (i == 0) null else accounts[i - 1].id; picker = null
         }, { picker = null })
+        "currency" -> {
+            val options = FIAT_CURRENCIES + COIN_SYMBOLS
+            PickerDialog("选择币种", options.map { currencyLabel(it) }, { i ->
+                currency = options[i]; picker = null
+            }, { picker = null })
+        }
     }
 }
