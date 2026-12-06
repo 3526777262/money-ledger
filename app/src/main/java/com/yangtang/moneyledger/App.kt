@@ -9,6 +9,7 @@ import com.yangtang.moneyledger.data.Repo
 import com.yangtang.moneyledger.service.Guard
 import com.yangtang.moneyledger.service.GuardService
 import com.yangtang.moneyledger.service.Notify
+import com.yangtang.moneyledger.service.ShotCapture
 import kotlinx.coroutines.launch
 
 class App : Application() {
@@ -29,6 +30,7 @@ class App : Application() {
         Rates.loadCache(prefs)
         Notify.ensureChannels(this)
         if (Guard.enabled(this)) GuardService.start(this)
+        ShotCapture.sync(this)
         repo.scope.launch {
             repo.seed()
             Rates.refresh(prefs)

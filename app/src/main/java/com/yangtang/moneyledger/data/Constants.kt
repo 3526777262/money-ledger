@@ -1,5 +1,8 @@
 package com.yangtang.moneyledger.data
 
+const val PKG_WECHAT = "com.tencent.mm"
+const val PKG_ALIPAY = "com.eg.android.AlipayGphone"
+
 val BANKS = linkedMapOf(
     "CMB" to "招商银行",
     "ICBC" to "工商银行",

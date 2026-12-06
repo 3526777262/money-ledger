@@ -4,6 +4,8 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.yangtang.moneyledger.App
+import com.yangtang.moneyledger.data.PKG_ALIPAY
+import com.yangtang.moneyledger.data.PKG_WECHAT
 import com.yangtang.moneyledger.data.Routing
 import com.yangtang.moneyledger.data.Txn
 import com.yangtang.moneyledger.parse.NotificationParser
@@ -23,7 +25,7 @@ class PaymentNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val pkg = sbn.packageName
-        if (pkg != PaymentAccessibilityService.WECHAT && pkg != PaymentAccessibilityService.ALIPAY) return
+        if (pkg != PKG_WECHAT && pkg != PKG_ALIPAY) return
         val extras = sbn.notification.extras
         val title = extras.getString(Notification.EXTRA_TITLE) ?: ""
         var text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
@@ -34,11 +36,11 @@ class PaymentNotificationListener : NotificationListenerService() {
             ?.joinToString(" / ") ?: ""
         if (msgText.length > text.length) text = msgText
 
-        val tag = if (pkg == PaymentAccessibilityService.WECHAT) "微信" else "支付宝"
+        val tag = if (pkg == PKG_WECHAT) "微信" else "支付宝"
         DiagLog.append(this, "[$tag] 标题=$title 内容=$text")
         if (text.isBlank() && title.isBlank()) return
 
-        val parsed = if (pkg == PaymentAccessibilityService.WECHAT) {
+        val parsed = if (pkg == PKG_WECHAT) {
             NotificationParser.parseWechat(title, text)
         } else {
             NotificationParser.parseAlipay(title, text)
@@ -49,7 +51,7 @@ class PaymentNotificationListener : NotificationListenerService() {
         }
         DiagLog.append(this, "[$tag] 解析 ${parsed.type} ${parsed.amount} 商家=${parsed.merchant}")
 
-        val channel = if (pkg == PaymentAccessibilityService.WECHAT) "WECHAT" else "ALIPAY"
+        val channel = if (pkg == PKG_WECHAT) "WECHAT" else "ALIPAY"
         App.repo.scope.launch {
             val repo = App.repo
             val route = Routing.resolve(payMethod = null, channel = channel, kind = parsed.kind)

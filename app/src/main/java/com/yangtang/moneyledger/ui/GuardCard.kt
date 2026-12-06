@@ -23,8 +23,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yangtang.moneyledger.service.Guard
+import com.yangtang.moneyledger.service.ShotCapture
 
-/** 只在通道出问题时显示：精准模式被系统卡住 / 通知读取未开 / 守护未运行；全部正常则整张不出现。 */
+/** 只在通道出问题时显示：通知读取未开 / 守护未运行；全部正常则整张不出现。 */
 @Composable
 fun GuardStatusCard(onClick: () -> Unit) {
     val context = LocalContext.current
@@ -32,13 +33,11 @@ fun GuardStatusCard(onClick: () -> Unit) {
     val listenerConnected by Guard.listenerConnected.collectAsState()
     val running by Guard.serviceRunning.collectAsState()
     val sms by Guard.smsGranted.collectAsState()
-    val granted by Guard.preciseGranted.collectAsState()
-    val active by Guard.accessibilityWanted.collectAsState()
-    val broken by Guard.preciseBroken.collectAsState()
+    val shotGranted by Guard.shotGranted.collectAsState()
+    val shotOn = ShotCapture.enabled(context)
 
     val guardWanted = Guard.enabled(context)
     val problems = listOfNotNull(
-        if (broken) "精准模式开不了无障碍" else null,
         if (!listenerEnabled) "通知读取未开启" else null,
         if (guardWanted && !running) "后台守护未运行" else null
     )
@@ -67,18 +66,18 @@ fun GuardStatusCard(onClick: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                Dot(
-                    "精准",
-                    when {
-                        !granted -> "未授权"
-                        active -> "运行中"
-                        else -> "待命"
-                    },
-                    if (granted) Lcd else Muted
-                )
                 Dot("通知", listenerText(listenerEnabled, listenerConnected), listenerColor(listenerEnabled, listenerConnected))
                 Dot("守护", if (running) "已开启" else "未开启", if (running) Lcd else Danger)
                 Dot("短信", if (sms) "已开启" else "可选", if (sms) Lcd else Muted)
+                Dot(
+                    "截图",
+                    when {
+                        !shotOn -> "已关"
+                        shotGranted -> "已开启"
+                        else -> "未授权"
+                    },
+                    if (shotOn && shotGranted) Lcd else Muted
+                )
             }
         }
     }

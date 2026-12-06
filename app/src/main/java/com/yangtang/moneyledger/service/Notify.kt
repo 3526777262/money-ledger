@@ -44,7 +44,7 @@ object Notify {
         NotificationCompat.Builder(context, CH_GUARD)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("资金账本守护运行中")
-            .setContentText("微信 / 支付宝 / 短信自动记账已就绪，点此查看状态")
+            .setContentText("通知 / 短信 / 截图自动记账已就绪，点此查看状态")
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
