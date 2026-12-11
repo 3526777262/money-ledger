@@ -44,6 +44,15 @@ private val CURRENCY_LABELS = mapOf(
 
 fun currencyLabel(c: String): String = CURRENCY_LABELS[c] ?: c
 
+fun sourceName(source: String): String = when (source) {
+    "NOTIFY" -> "支付通知"
+    "SMS" -> "银行短信"
+    "SHOT" -> "截图识别"
+    "MANUAL" -> "手动记账"
+    "IMPORT" -> "账单导入"
+    else -> source
+}
+
 fun fmtTime(millis: Long): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))
 

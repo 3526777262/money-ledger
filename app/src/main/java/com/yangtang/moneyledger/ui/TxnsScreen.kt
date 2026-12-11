@@ -289,6 +289,12 @@ fun TxnEditDialog(existing: Txn, onDelete: (Txn) -> Unit, onDismiss: () -> Unit)
         title = { Text("编辑流水") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "来源：" + sourceName(existing.source) +
+                        if (existing.source == "SHOT") "（${existing.raw.substringAfter('|')}）" else "",
+                    fontSize = 11.sp, color = Muted
+                )
+                Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("EXPENSE" to "支出", "INCOME" to "收入", "TRANSFER" to "转账").forEach { (k, label) ->
                         FilterChip(selected = type == k, onClick = { type = k }, label = { Text(label) })

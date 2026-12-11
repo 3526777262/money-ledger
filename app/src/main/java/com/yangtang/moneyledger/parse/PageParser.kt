@@ -28,7 +28,10 @@ object PageParser {
     )
     private val WITHDRAW_TRIGGERS = listOf("提现成功", "提现已到账", "提现完成")
     private val RECHARGE_TRIGGERS = listOf("充值成功", "充值完成", "已充值")
-    private val BLOCKERS = listOf("支付密码", "输入密码", "确认支付", "立即支付", "退款")
+    private val BLOCKERS = listOf(
+        "支付密码", "输入密码", "确认支付", "立即支付", "退款",
+        "待付款", "待支付", "待发货", "提交订单", "立即购买", "加入购物车", "拼单"
+    )
 
     private val AMOUNT_RE = Regex("""[-−]?\s*[¥￥]\s*(\d[\d,]*(?:\.\d{1,2})?)""")
     private val PLAIN_AMOUNT_RE = Regex("""^[-−]?\s*(\d[\d,]*\.\d{2})\s*元?$""")
@@ -123,6 +126,11 @@ object PageParser {
         val isIncome = INCOME_TRIGGERS.any { it in joined }
         val isExpense = EXPENSE_TRIGGERS.any { it in joined }
         if (!isWithdraw && !isRecharge && !isIncome && !isExpense) return null
+        // 触发词可能来自商家名等无关文本（如「0转账成功」），须另有支付页结构佐证
+        val hasPayStructure = PAY_LABELS.any { it in joined } || MERCHANT_LABELS.any { it in joined } ||
+            DEST_LABELS.any { it in joined } || "微信支付" in joined || "支付宝" in joined ||
+            "零钱" in joined || "余额" in joined
+        if (!hasPayStructure) return null
 
         val time = pageTime(texts, now)
         // 用户在翻看历史账单详情，不是刚发生的支付

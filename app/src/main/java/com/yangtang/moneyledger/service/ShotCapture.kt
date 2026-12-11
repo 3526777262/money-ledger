@@ -32,6 +32,12 @@ object ShotCapture {
 
     private val observers = mutableListOf<FileObserver>()
     private val done = HashSet<String>()
+
+    // 账本自身界面截图绝不能入账：否则会把日小计/KPI 当成新付款，自我循环
+    private val SELF_UI_MARKERS = listOf(
+        "资金账本", "总资产", "最近流水", "账户管理", "待补全", "本月支出", "今日支出",
+        "分类占比", "商家排行榜", "备份与恢复", "应用更新", "诊断日志", "汇率/币价更新于"
+    )
     private val recognizer by lazy {
         TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
     }
@@ -96,6 +102,10 @@ object ShotCapture {
             }
             val lines = text.split("\n").map { it.trim() }.filter { it.isNotBlank() }
             val joined = lines.joinToString(" ")
+            if (SELF_UI_MARKERS.any { it in joined }) {
+                DiagLog.append(context, "[截图] ${f.name} 是账本自身界面，忽略")
+                return
+            }
             val pkg = if ("支付宝" in joined || "Alipay" in joined) PKG_ALIPAY else PKG_WECHAT
             val p = PageParser.parse(lines, pkg)
             if (p == null) {
