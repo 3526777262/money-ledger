@@ -41,6 +41,16 @@ class PaymentNotificationListener : NotificationListenerService() {
         DiagLog.append(this, "[$tag] 标题=$title 内容=$text")
         if (text.isBlank() && title.isBlank()) return
 
+        // 只认支付服务号通知；聊天消息/公众号推送里提到「支付成功+金额」不算付款
+        val isPaymentSender = title.contains("微信支付") || title.contains("支付宝") ||
+            title.contains("收款助手") || title.contains("收钱码") ||
+            title.contains("支付成功") || title.contains("付款成功") ||
+            title.contains("收款成功") || title.contains("扣款成功")
+        if (!isPaymentSender) {
+            DiagLog.append(this, "[$tag] 非支付服务号通知，忽略")
+            return
+        }
+
         if (pkg == PKG_WECHAT) {
             Regex("""解压密码[^\d]{0,8}(\d{4,8})""").find("$title $text")?.let {
                 WeChatBill.savePassword(it.groupValues[1])
