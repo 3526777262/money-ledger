@@ -10,6 +10,7 @@ import net.lingala.zip4j.exception.ZipException
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
+import kotlin.math.abs
 
 /** 微信「账单明细」CSV（我 → 服务 → 钱包 → 账单 → 下载账单 → 用于个人对账）。 */
 object WeChatBill {
@@ -38,6 +39,13 @@ object WeChatBill {
         val dupSimilar get() = items.count { it.verdict == Verdict.DUP_SIMILAR }
         val noAccount get() = items.filter { it.verdict == Verdict.NO_ACCOUNT }
         val skipped get() = items.count { it.verdict == Verdict.SKIP }
+        val backfills get() = items.filter {
+            it.verdict == Verdict.DUP_SIMILAR && it.old != null && it.old.merchant.isBlank() && it.merchant.isNotBlank()
+        }
+        val routeFills get() = items.count {
+            it.verdict == Verdict.DUP_SIMILAR && it.old != null && it.old.type == "TRANSFER" &&
+                it.old.toAccountId == null && it.txn?.toAccountId != null
+        }
         val expense get() = inserts.filter { it.type == "EXPENSE" }.sumOf { it.amount }
         val income get() = inserts.filter { it.type == "INCOME" }.sumOf { it.amount }
         val transfers get() = inserts.count { it.type == "TRANSFER" }
@@ -171,7 +179,7 @@ object WeChatBill {
             val rawType = r["type"]
             val amount = toAmount(r["amount"]) ?: continue
             val order = r["order"]
-            val cp = r["cp"]
+            val cp = r["cp"].let { if (it == "/" || it == "-") "" else it }
             val product = r["product"]
             val pay = r["pay"]
             val base = Item(Verdict.SKIP, time = time, merchant = cp, payMethod = pay, amount = amount)
@@ -227,9 +235,10 @@ object WeChatBill {
                 items.add(built.copy(verdict = Verdict.DUP_EXACT))
                 continue
             }
-            val window = if (type == "TRANSFER") 5 * 60_000L else 3 * 60_000L
+            val window = 5 * 60_000L
             val similar = db.txnDao().findSimilar(type, amount, time - window, time + window)
-                .firstOrNull { it.currency == "CNY" }
+                .filter { it.currency == "CNY" }
+                .minByOrNull { abs(it.time - time) }
             if (similar != null) {
                 items.add(built.copy(verdict = Verdict.DUP_SIMILAR, old = similar))
                 continue
@@ -252,14 +261,17 @@ object WeChatBill {
                         u = u.copy(
                             merchant = it.merchant,
                             categoryId = if (old.type == "EXPENSE" && old.categoryId == null)
-                                App.repo.resolveCategory(it.merchant, it.txn.note) else old.categoryId,
-                            needsReview = false
+                                App.repo.resolveCategory(it.merchant, it.txn.note) else old.categoryId
                         )
                     }
                     if (old.type == "TRANSFER" && old.toAccountId == null && it.txn.toAccountId != null) {
-                        u = u.copy(toAccountId = it.txn.toAccountId, needsReview = false)
+                        u = u.copy(toAccountId = it.txn.toAccountId)
                     }
-                    if (u != old) db.txnDao().update(u)
+                    if (u != old) {
+                        val settled = (u.type != "EXPENSE" || u.merchant.isNotBlank()) &&
+                            (u.type != "TRANSFER" || u.toAccountId != null)
+                        db.txnDao().update(u.copy(needsReview = if (settled) false else u.needsReview))
+                    }
                 }
             }
         }

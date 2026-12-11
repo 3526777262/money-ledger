@@ -294,6 +294,9 @@ fun TxnEditDialog(existing: Txn, onDelete: (Txn) -> Unit, onDismiss: () -> Unit)
                         if (existing.source == "SHOT") "（${existing.raw.substringAfter('|')}）" else "",
                     fontSize = 11.sp, color = Muted
                 )
+                if (existing.source == "NOTIFY" && existing.merchant.isBlank()) {
+                    Text("支付通知常不带商家名；导入微信账单可自动补全并归类", fontSize = 11.sp, color = Muted)
+                }
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("EXPENSE" to "支出", "INCOME" to "收入", "TRANSFER" to "转账").forEach { (k, label) ->

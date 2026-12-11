@@ -312,7 +312,7 @@ fun SettingsScreen() {
         }
 
         Spacer(Modifier.height(16.dp))
-        Text("导入微信账单（补漏）", fontWeight = FontWeight.SemiBold, color = Graphite)
+        Text("导入微信账单（补漏 / 补商家）", fontWeight = FontWeight.SemiBold, color = Graphite)
         Spacer(Modifier.height(8.dp))
         Card(colors = CardDefaults.cardColors(containerColor = CardWhite)) {
             Column(Modifier.padding(16.dp)) {
@@ -320,7 +320,8 @@ fun SettingsScreen() {
                     "不用电脑、不用手动解压：微信把账单发到你邮箱后，在手机上点附件 →「用其他应用打开」→ 选「资金账本」；" +
                         "或下载附件后在这里直接选 zip。解压密码会从微信通知自动带出，没带出就手填一次。\n" +
                         "导出路径：微信 → 我 → 服务 → 钱包 → 账单 → 右上角「常见问题」→ 下载账单 → 用于个人对账。\n" +
-                        "已记过的按单号和时间金额自动去重；只补流水，不改动余额。平时补漏用上面的截图识别更省事，这里适合一次性补旧账。",
+                        "已记过的按单号和时间金额自动去重；只补流水，不改动余额。已记过但缺商家的笔会按账单「交易对方」补全商家并自动归类（美团/淘宝/拼多多等）。\n" +
+                        "平时补漏用上面的截图识别更省事，这里适合一次性补旧账和补商家。",
                     fontSize = 12.sp, color = Muted, lineHeight = 18.sp
                 )
                 TextButton(onClick = {
@@ -451,7 +452,7 @@ fun SettingsScreen() {
         }
 
         Spacer(Modifier.height(24.dp))
-        Text("资金账本 v0.8.2 · 数据仅存本机", fontSize = 11.sp, color = Muted)
+        Text("资金账本 v0.8.3 · 数据仅存本机", fontSize = 11.sp, color = Muted)
         Spacer(Modifier.height(24.dp))
     }
 

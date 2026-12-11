@@ -120,29 +120,51 @@ fun BillPlanDialog(plan: WeChatBill.Plan, onDone: () -> Unit) {
         title = { Text("导入微信账单") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (plan.inserts.isEmpty()) {
-                    Text("没有需要导入的新记录，账单里的交易都已经记过了。", fontSize = 13.sp, color = Graphite)
+                if (plan.inserts.isEmpty() && plan.backfills.isEmpty() && plan.routeFills == 0) {
+                    Text("没有需要导入的新记录，也没有缺商家的流水，账单里的交易都已经记全了。", fontSize = 13.sp, color = Graphite)
                 } else {
-                    val range = if (plan.from > 0L) "${fmtDay(plan.from)} 至 ${fmtDay(plan.to)}" else ""
-                    Text(range, fontSize = 12.sp, color = Muted)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "将导入 ${plan.inserts.size} 笔：支出 ¥${fmtMoney(plan.expense)}，收入 ¥${fmtMoney(plan.income)}，转账 ${plan.transfers} 笔",
-                        fontWeight = FontWeight.SemiBold, color = Graphite, fontSize = 14.sp
-                    )
-                    Text("只补流水，不改动账户余额", fontSize = 12.sp, color = Muted)
-                    Spacer(Modifier.height(8.dp))
-                    plan.inserts.take(5).forEach {
+                    if (plan.inserts.isNotEmpty()) {
+                        val range = if (plan.from > 0L) "${fmtDay(plan.from)} 至 ${fmtDay(plan.to)}" else ""
+                        Text(range, fontSize = 12.sp, color = Muted)
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            "${fmtDay(it.time)} ${typeName(it.type)} ¥${fmtMoney(it.amount)} ${it.merchant.ifBlank { it.payMethod }}",
-                            fontSize = 12.sp, color = Graphite, lineHeight = 17.sp
+                            "将导入 ${plan.inserts.size} 笔：支出 ¥${fmtMoney(plan.expense)}，收入 ¥${fmtMoney(plan.income)}，转账 ${plan.transfers} 笔",
+                            fontWeight = FontWeight.SemiBold, color = Graphite, fontSize = 14.sp
                         )
+                        Text("只补流水，不改动账户余额", fontSize = 12.sp, color = Muted)
+                        Spacer(Modifier.height(8.dp))
+                        plan.inserts.take(5).forEach {
+                            Text(
+                                "${fmtDay(it.time)} ${typeName(it.type)} ¥${fmtMoney(it.amount)} ${it.merchant.ifBlank { it.payMethod }}",
+                                fontSize = 12.sp, color = Graphite, lineHeight = 17.sp
+                            )
+                        }
+                        if (plan.inserts.size > 5) Text("…共 ${plan.inserts.size} 笔", fontSize = 12.sp, color = Muted)
+                        Spacer(Modifier.height(8.dp))
                     }
-                    if (plan.inserts.size > 5) Text("…共 ${plan.inserts.size} 笔", fontSize = 12.sp, color = Muted)
+                    if (plan.backfills.isNotEmpty()) {
+                        Text(
+                            "将补全 ${plan.backfills.size} 笔已记流水的商家并自动归类（美团/淘宝/拼多多等），不改余额：",
+                            fontWeight = FontWeight.SemiBold, color = Graphite, fontSize = 14.sp
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        plan.backfills.take(5).forEach {
+                            val o = it.old ?: return@forEach
+                            Text(
+                                "${fmtDay(o.time)} ¥${fmtMoney(it.amount)} → ${it.merchant}",
+                                fontSize = 12.sp, color = Graphite, lineHeight = 17.sp
+                            )
+                        }
+                        if (plan.backfills.size > 5) Text("…共 ${plan.backfills.size} 笔", fontSize = 12.sp, color = Muted)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    if (plan.routeFills > 0) {
+                        Text("另补全 ${plan.routeFills} 笔转账的转入账户", fontSize = 12.sp, color = Muted)
+                        Spacer(Modifier.height(8.dp))
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
                 Text(
-                    "跳过：已记过 ${plan.dupExact} 笔 · 相似记录已存在 ${plan.dupSimilar} 笔 · 状态不计 ${plan.skipped} 笔",
+                    "跳过：已记过 ${plan.dupExact} 笔 · 相似记录已存在 ${plan.dupSimilar} 笔（其中 ${plan.backfills.size} 笔补商家） · 状态不计 ${plan.skipped} 笔",
                     fontSize = 12.sp, color = Muted
                 )
                 if (plan.noAccount.isNotEmpty()) {
@@ -160,20 +182,25 @@ fun BillPlanDialog(plan: WeChatBill.Plan, onDone: () -> Unit) {
         },
         confirmButton = {
             TextButton(
-                enabled = plan.inserts.isNotEmpty(),
+                enabled = plan.inserts.isNotEmpty() || plan.backfills.isNotEmpty() || plan.routeFills > 0,
                 onClick = {
                     scope.launch {
                         val n = plan.inserts.size
+                        val m = plan.backfills.size
                         withContext(Dispatchers.IO) { WeChatBill.commit(App.db, plan) }
                         DiagLog.append(
                             context,
-                            "微信账单导入 $n 笔（跳过 已记${plan.dupExact} 相似${plan.dupSimilar} 无账户${plan.noAccount.size} 状态${plan.skipped}）"
+                            "微信账单导入 $n 笔、补商家 $m 笔（跳过 已记${plan.dupExact} 相似${plan.dupSimilar} 无账户${plan.noAccount.size} 状态${plan.skipped}）"
                         )
-                        Toast.makeText(context, "已导入 $n 笔", Toast.LENGTH_SHORT).show()
+                        val parts = ArrayList<String>()
+                        if (n > 0) parts.add("已导入 $n 笔")
+                        if (m > 0) parts.add("补全商家 $m 笔")
+                        if (plan.routeFills > 0) parts.add("补转账去向 ${plan.routeFills} 笔")
+                        Toast.makeText(context, parts.joinToString("，"), Toast.LENGTH_SHORT).show()
                         onDone()
                     }
                 }
-            ) { Text("导入", color = Lcd) }
+            ) { Text(if (plan.inserts.isEmpty()) "补全" else "导入", color = Lcd) }
         },
         dismissButton = { TextButton(onClick = onDone) { Text("取消") } }
     )
